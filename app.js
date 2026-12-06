@@ -3,7 +3,20 @@ const $=id=>document.getElementById(id);
 const F=c=>c*9/5+32, MPH=m=>m*2.23694, IN=mm=>mm/25.4, INHG=h=>h*0.02953;
 const r=(v,d=0)=>v==null||isNaN(v)?'--':(+v).toFixed(d);
 const DIRS=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
-const card=d=>d==null?'':DIRS[Math.round(d/22.5)%16];
+const SPOKEN={N:'north',NNE:'north-northeast',NE:'northeast',ENE:'east-northeast',E:'east',ESE:'east-southeast',SE:'southeast',SSE:'south-southeast',S:'south',SSW:'south-southwest',SW:'southwest',WSW:'west-southwest',W:'west',WNW:'west-northwest',NW:'northwest',NNW:'north-northwest'};
+const card=d=>d==null||!isFinite(+d)?'':DIRS[Math.round(((+d)%360+360)%360/22.5)%16];
+// Arrow points where the wind is blowing; the compass name is where it comes from.
+function windNow(dir,mph,gust){
+  const arrow=$('warrow'),lab=$('wdir'),cardEl=arrow&&arrow.closest('.windnow');
+  $('wind').textContent=`${r(mph)} mph, gust ${r(gust)}`;
+  const has=dir!=null&&isFinite(+dir);
+  if(!has){if(arrow){arrow.hidden=true;arrow.innerHTML='';}if(lab)lab.textContent='';if(cardEl)cardEl.removeAttribute('aria-label');return;}
+  const deg=Math.round(((+dir)%360+360)%360),name=card(deg),to=card((deg+180)%360),rot=(deg+180)%360;
+  if(lab)lab.textContent=`${name} · ${deg}°`;
+  if(arrow){arrow.hidden=false;arrow.title=`From ${name}, blowing toward ${to}. Arrow points downwind.`;
+    arrow.innerHTML=`<svg viewBox="-12 -12 24 24" aria-hidden="true"><g transform="rotate(${rot})"><path d="M0,-9 L5.2,4.4 L0,1.25 L-5.2,4.4 Z" fill="#f4f8ff"/></g></svg>`;}
+  if(cardEl)cardEl.setAttribute('aria-label',`Wind from the ${SPOKEN[name]||name} at ${deg} degrees, ${r(mph)} miles per hour, gusting ${r(gust)}. The arrow points downwind, toward the ${SPOKEN[to]||to}.`);
+}
 function dewC(t,rh){const a=17.625,b=243.04,g=Math.log(rh/100)+a*t/(b+t);return b*g/(a-g);}
 function feelsF(tf,rh,mph){
   if(tf<=50&&mph>3)return 35.74+0.6215*tf-35.75*mph**0.16+0.4275*tf*mph**0.16;
@@ -35,7 +48,7 @@ async function load(){
     const p=f.properties,tf=F(p.TAIR),mph=MPH(p.WSPD||0);
     $('temp').textContent=r(tf)+'°F';$('tempc').textContent=r(p.TAIR)+'°C';
     const fl=feelsF(tf,p.RELH,mph);$('feels').textContent=Math.round(fl)!==Math.round(tf)?'Feels like '+r(fl)+'°F':'\u00a0';
-    $('wind').textContent=`${card(p.WDIR)} ${r(mph)} mph, gust ${r(MPH(p.WMAX))}`;
+    windNow(p.WDIR,mph,MPH(p.WMAX));
     $('rh').textContent=r(p.RELH)+'%';
     $('dew').textContent=r(F(dewC(p.TAIR,p.RELH)))+'°F';
     $('pres').textContent=`${r(INHG(p.PRES),2)} / ${r(INHG(slp(p.PRES,p.ELEV,p.TAIR)),2)} in`;
@@ -47,6 +60,6 @@ async function load(){
     $('time').textContent='Observed '+new Date(p.TIME).toLocaleString('en-US',{timeZone:'America/New_York',weekday:'short',hour:'numeric',minute:'2-digit',month:'short',day:'numeric'})+' ET';
   }catch(e){$('err').textContent='Could not load: '+e.message;$('time').textContent='';}
 }
-$('refresh').onclick=()=>{load();window.loadForecast&&loadForecast(true);window.loadWindObs&&loadWindObs();};load();setInterval(load,5*60*1000);
+$('refresh').onclick=()=>{load();window.loadForecast&&loadForecast(true);window.loadWindObs&&loadWindObs();window.loadWindRose&&loadWindRose();};load();setInterval(load,5*60*1000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)load();});
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');

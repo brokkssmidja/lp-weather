@@ -11,6 +11,68 @@ const hhOf=t=>+new Date(t).toLocaleString('en-US',{timeZone:TZ,hour:'numeric',ho
 const wdOf=t=>new Date(t).toLocaleString('en-US',{timeZone:TZ,weekday:'short'});
 const clk=hh=>(hh%12||12)+(hh<12?'a':'p');
 const when=t=>new Date(t).toLocaleString('en-US',{timeZone:TZ,weekday:'short',hour:'numeric',minute:'2-digit'});
+const CARD16=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+const fromName=d=>CARD16[Math.round((((d%360)+360)%360)/22.5)%16];
+const DR=34;
+// Hourly circular mean so 5-minute direction noise does not paint a new arrow every sample.
+function hourDirs(pts,t0,t1){
+ const buckets=new Map();
+ pts.forEach(p=>{
+  if(!ok(p.d)||p.t<t0||p.t>t1)return;
+  const h=Math.floor(p.t/HOUR)*HOUR;
+  let b=buckets.get(h);
+  if(!b){b={sx:0,sy:0,n:0,s:0,ns:0,g:null};buckets.set(h,b);}
+  const rad=p.d*Math.PI/180;
+  b.sx+=Math.sin(rad);b.sy+=Math.cos(rad);b.n++;
+  if(ok(p.s)){b.s+=p.s;b.ns++;}
+  if(ok(p.g)&&(b.g==null||p.g>b.g))b.g=p.g;
+ });
+ const out=[];
+ buckets.forEach((b,h)=>{
+  if(!b.n)return;
+  let d=Math.atan2(b.sx,b.sy)*180/Math.PI;if(d<0)d+=360;
+  out.push({t:h+HOUR/2,d,s:b.ns?b.s/b.ns:null,g:b.g});
+ });
+ out.sort((a,c)=>a.t-c.t);
+ return out;
+}
+// Arrows point downwind. The letter under each arrow is the direction the wind comes from.
+function dirRibbon(obs,fc,rg,x){
+ // Chips are ~14px wide, so arrows stay at least minGap apart. A letter is drawn only when it clears the previous one.
+ const minGap=18,maxGap=rg.mode==='48h'?50:36;
+ const xm=t=>x(Math.min(t,rg.now)),xf=t=>x(Math.max(t,rg.now));
+ const raw=hourDirs(obs,rg.t0,rg.now).map(p=>({p,xx:xm(p.t)}))
+  .concat((fc||[]).filter(p=>ok(p.d)&&p.t>=rg.now-HOUR&&p.t<=rg.t1+HOUR).map(p=>({p,xx:xf(p.t)})));
+ raw.sort((a,b)=>a.xx-b.xx||a.p.t-b.p.t);
+ const kept=[];
+ raw.forEach(it=>{
+  if(it.xx<L+10||it.xx>W-R-10)return;
+  if(!kept.length){kept.push(it);return;}
+  const prev=kept[kept.length-1],gap=it.xx-prev.xx;
+  if(gap<minGap)return;
+  if(fromName(it.p.d)!==fromName(prev.p.d)||gap>=maxGap)kept.push(it);
+ });
+ if(!kept.length)return '';
+ const xn=x(rg.now);
+ let s=`<rect x="0" y="${H}" width="${W}" height="${DR}" fill="rgba(255,255,255,0.04)"/>`;
+ s+=`<text x="2" y="${H+27}" fill="#ffffff99" font-size="7.5" font-weight="600" text-anchor="start">from</text>`;
+ s+=`<line x1="${xn.toFixed(1)}" x2="${xn.toFixed(1)}" y1="${H}" y2="${H+DR-1}" stroke="#f4f8ff" stroke-width="1.15" stroke-dasharray="3 2.5"/>`;
+ let lastLabX=-1e9;
+ kept.forEach(it=>{
+  const name=fromName(it.p.d),to=fromName(it.p.d+180),rot=((it.p.d+180)%360+360)%360;
+  const spd=ok(it.p.g)?it.p.g:ok(it.p.s)?it.p.s:0;
+  const col=spd>=58?'#ff6b6b':spd>=45?'#ff9f43':spd>=30?'#ffd166':'#f4f8ff';
+  const whenTxt=new Date(it.p.t).toLocaleString('en-US',{timeZone:TZ,weekday:'short',hour:'numeric'});
+  s+=`<g transform="translate(${it.xx.toFixed(1)},${H+12})"><title>From ${name}, blowing toward ${to} · ${whenTxt}. Arrow points downwind.</title><circle r="6.6" fill="#0b3d5c"/><g transform="rotate(${rot.toFixed(0)})"><path d="M0,-5.6 L3.05,2.9 L0,1.05 L-3.05,2.9 Z" fill="${col}"/></g></g>`;
+  const labGap=name.length>=3?22:16;
+  if(it.xx-lastLabX>=labGap){
+   const anc=it.xx<L+16?'start':it.xx>W-R-16?'end':'middle';
+   s+=`<text x="${it.xx.toFixed(1)}" y="${H+28}" fill="${col}" font-size="8" font-weight="700" text-anchor="${anc}">${name}</text>`;
+   lastLabX=it.xx;
+  }
+ });
+ return s;
+}
 
 // Shared time axis for every multi-day series on the page.
 // Week view is piecewise: the last 24 h (PAST of the width) is stretched
@@ -169,14 +231,7 @@ function drawWind(){
  fc.forEach(p=>{if(!ok(p.g)){flush();col=null;return;}const c=gcol(p.g),pt=`${xf(p.t).toFixed(1)},${y(p.g).toFixed(1)}`;
   if(c!==col){if(run.length){run.push(pt);flush();}col=c;run=[pt];}else run.push(pt);});flush();
  s+=poly(fc,xf,'s','stroke="#6ee7b7" stroke-width="1.8" stroke-opacity=".8" stroke-dasharray="5 3.5" stroke-linejoin="round" stroke-linecap="round"');
- // direction arrows above the plot, clear of the "now" pill
  const xn=x(rg.now);
- function arrows(pts,every,xfn,lo,hi){let next=lo,out='';
-  pts.forEach(p=>{if(p.t<next||p.t>hi||!ok(p.d))return;const xx=xfn(p.t);if(xx<L+8||xx>W-R-8||Math.abs(xx-xn)<18){next=p.t+every;return;}
-   out+=`<g transform="translate(${xx.toFixed(1)},9) rotate(${(p.d+180)%360})"><path d="M0,-4.2 L2.5,1.7 L0,.35 L-2.5,1.7 Z" fill="#e6ecf2" opacity=".88"/></g>`;next=p.t+every;});
-  return out;}
- s+=arrows(obs,rg.mode==='48h'?2*HOUR:3*HOUR,xm,rg.t0,rg.now);
- s+=arrows(fc,rg.mode==='48h'?3*HOUR:12*HOUR,xf,rg.now,rg.t1);
  // band labels, then the shared axis, then peak pills on top
  let ly=T+11;
  for(let i=BANDS.length-1;i>=0;i--){const b=BANDS[i];if(b.lo>=mx)continue;
@@ -199,9 +254,10 @@ function drawWind(){
  }
  addPeak(pkObs,'measured',xm,L+2,xn-4);
  addPeak(pkFc,'forecast',xf,xn+4,W-R-2);
- const aria='Wind on a shared clock from 24 hours ago to the end of the forecast. Solid lines are LKPL measurements left of now; dashed lines are the NWS forecast.'
+ const ribbon=dirRibbon(obs,fc,rg,x);
+ const aria='Wind on a shared clock from 24 hours ago to the end of the forecast. Solid lines are LKPL measurements left of now; dashed lines are the NWS forecast. Arrows point downwind and the letter under each one is where the wind comes from.'
   +(pkObs?` Measured peak ${Math.round(pkObs.g)} mph.`:'')+(pkFc?` Forecast peak ${Math.round(pkFc.g)} mph.`:'');
- el.innerHTML=`<svg class="axis" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${aria}">${s}</svg><div class="lg"><span><i class="ws"></i>Speed</span><span><i class="wg"></i>Gust</span><span><i class="fd"></i>Dashed = forecast</span><span><i class="bw"></i>Watch 30+</span><span><i class="ba"></i>Advisory 45+</span><span><i class="bx"></i>Warning 58+</span><span>➤ Direction</span></div>`;
+ el.innerHTML=`<svg class="axis" viewBox="0 0 ${W} ${H+(ribbon?DR:0)}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${aria}">${s}${ribbon}</svg><div class="lg"><span><i class="ws"></i>Speed</span><span><i class="wg"></i>Gust</span><span><i class="fd"></i>Dashed = forecast</span><span><i class="bw"></i>Watch 30+</span><span><i class="ba"></i>Advisory 45+</span><span><i class="bx"></i>Warning 58+</span><span>Arrow points downwind</span></div>`;
  windNotes();
 }
 window.redrawWind=drawWind;

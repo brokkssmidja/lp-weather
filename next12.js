@@ -1,11 +1,14 @@
 (function(){
-// "Next 12 hours" detail chart, rendered from forecast.js hourly data (NWS forecastHourly + gridData sky/gust).
+// "Next 12 hours" detail chart, from forecast.js hourly data (NWS forecastHourly + grid sky/gust/windChill).
 const $=id=>document.getElementById(id);
 const tz={timeZone:'America/New_York'};
 const ok=v=>v!=null&&isFinite(v);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const DIRS={N:0,NNE:22.5,NE:45,ENE:67.5,E:90,ESE:112.5,SE:135,SSE:157.5,S:180,SSW:202.5,SW:225,WSW:247.5,W:270,WNW:292.5,NW:315,NNW:337.5};
 const band=v=>v>=58?{c:'#ff6b6b',f:'rgba(255,90,90,0.15)'}:v>=45?{c:'#ff9f43',f:'rgba(255,159,67,0.14)'}:v>=30?{c:'#ffd166',f:'rgba(255,214,102,0.10)'}:null;
+const FEEL=3;
+function feelOf(h){if(!ok(h.chill)||!ok(h.temperature))return null;const c=Math.round(+h.chill),t=Math.round(+h.temperature);return Math.abs(c-t)>=FEEL?c:null;}
+function feelTxt(v){return (v<0?'−'+Math.abs(v):String(v))+'°';}
 function icon(s,night){s=(s||'').toLowerCase();
  if(/thunder/.test(s))return'⛈️';if(/snow|flurr|sleet|ice/.test(s))return'🌨️';
  if(/rain|shower|drizzle/.test(s))return/chance|slight|scattered|isolated/.test(s)?'🌦️':'🌧️';
@@ -30,7 +33,8 @@ function chart(hr,frameW){
  const A=window.LPAxis;if(!A||frameW<40)return'';
  const {W,L,R}=A,rg=A.range(),xn=+A.x(rg.now,rg).toFixed(1);
  const past=hr.filter(h=>h._past),fut=hr.filter(h=>!h._past),nP=past.length,nF=fut.length;if(!nF)return'';
- const yI=14,Tp=38,CH=96,AX=Tp+CH,yH=AX+13,yAP=AX+23,yP=AX+38,yA=AX+54,yS=AX+71,yG=AX+83,H=AX+90;
+ const anyF=fut.some(h=>feelOf(h)!=null);
+ const yI=14,Tp=38,CH=96,AX=Tp+CH,yH=AX+13,yAP=AX+23,yP=AX+38,yA=AX+54,yS=AX+71,yG=AX+83,yF=AX+96,H=AX+(anyF?108:90);
  const c0=Date.parse(fut[0].startTime);
  let frac=(rg.now-c0)/HOUR;if(!isFinite(frac))frac=0;frac=Math.min(0.999,Math.max(0,frac));
  const u=W/frameW,minCWf=MINCOL*u;
@@ -59,6 +63,7 @@ function chart(hr,frameW){
   bg+=`<line x1="${L}" x2="${W-R}" y1="${fy}" y2="${fy}" stroke="#7fd8ff" stroke-width="1.2" stroke-dasharray="6 3"/>`;
   bg+=pill(W-4,fy-4,'32°F','#7fd8ff',10,'end');}
  bg+=`<line x1="${L}" x2="${W-R}" y1="${AX}" y2="${AX}" stroke="#ffffff44"/>`;
+ if(anyF)bg+=`<text x="${(L-3).toFixed(1)}" y="${yF}" fill="#9fd8ff" font-size="8" font-weight="600" text-anchor="end">feels</text>`;
  const gold=[];
  past.forEach((h,i)=>{const x=xPast(i),[a,ap]=hrLbl(h.startTime);
   if(i)bg+=`<line x1="${(L+i*pCW).toFixed(1)}" x2="${(L+i*pCW).toFixed(1)}" y1="${Tp}" y2="${AX}" stroke="#ffffff14"/>`;
@@ -91,9 +96,11 @@ function chart(hr,frameW){
   fs+=`<text x="${x.toFixed(1)}" y="${yI+6}" font-size="${iconFs}" text-anchor="middle"><title>${esc(h.shortForecast||'')}</title>${icon(h.shortForecast,!h.isDaytime)}</text>`;
   fs+=`<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${AX}" y2="${AX+3}" stroke="#ffffff88"/><text x="${x.toFixed(1)}" y="${yH}" fill="#fff" font-size="${hFs}" font-weight="600" text-anchor="middle">${a}</text><text x="${x.toFixed(1)}" y="${yAP}" fill="#ffffffbb" font-size="8.5" text-anchor="middle">${ap}</text>`;
   fs+=`<text x="${x.toFixed(1)}" y="${yP}" fill="${p?'#9fd3ff':'#ffffff55'}" font-size="${pFs}" font-weight="${p>=30?700:400}" text-anchor="middle">${p}%</text>`;
-  if(d!=null)fs+=`<g transform="translate(${x.toFixed(1)},${yA}) rotate(${(d+180)%360})"><path d="M0,-6 L3.6,2.6 L0,0.8 L-3.6,2.6 Z" fill="${band(sp||0)?.c||'#e6ecf2'}"/></g>`;
+  if(d!=null){const keys=Object.keys(DIRS),ti=keys.indexOf(h.windDirection||''),to=ti<0?'':keys[(ti+8)%16];
+   fs+=`<g transform="translate(${x.toFixed(1)},${yA}) rotate(${(d+180)%360})"><title>From ${h.windDirection}, blowing toward ${to}. Arrow points downwind.</title><path d="M0,-6 L3.6,2.6 L0,0.8 L-3.6,2.6 Z" fill="${band(sp||0)?.c||'#e6ecf2'}"/></g>`;}
   fs+=`<text x="${x.toFixed(1)}" y="${yS}" fill="${band(sp||0)?.c||'#6ee7b7'}" font-size="${sFs}" font-weight="700" text-anchor="middle">${ok(sp)?sp:'–'}</text>`;
-  fs+=`<text x="${x.toFixed(1)}" y="${yG}" fill="${band(g||0)?.c||'#f78fb3'}" font-size="${gFs}" font-weight="${ok(g)&&g>=30?700:500}" text-anchor="middle">${ok(g)?'g'+Math.round(g):''}</text>`;});
+  fs+=`<text x="${x.toFixed(1)}" y="${yG}" fill="${band(g||0)?.c||'#f78fb3'}" font-size="${gFs}" font-weight="${ok(g)&&g>=30?700:500}" text-anchor="middle">${ok(g)?'g'+Math.round(g):''}</text>`;
+  const fl=feelOf(h);if(fl!=null)fs+=`<text x="${x.toFixed(1)}" y="${yF}" fill="#9fd8ff" font-size="${gFs}" font-weight="700" text-anchor="middle"><title>Feels like ${feelTxt(fl)} wind chill</title>${feelTxt(fl)}</text>`;});
  const futVb=nF*CWf,futCss=futVb*frameW/W;
  const futSvg=`<svg viewBox="0 0 ${futVb.toFixed(2)} ${H}" preserveAspectRatio="none" style="width:${futCss.toFixed(2)}px;height:100%;display:block">${fs}</svg>`;
  const fg=`<svg class="hfg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><line class="nowline" x1="${xn}" x2="${xn}" y1="2" y2="${AX}" stroke="#f4f8ff" stroke-width="1.25" stroke-dasharray="3 2.5"/>${pill(xn,Tp-4,'now','#fff',9,'middle',600)}</svg>`;
@@ -113,8 +120,8 @@ function paint(){
  document.querySelectorAll('#n12t button').forEach(b=>b.classList.toggle('on',+b.dataset.n===N));
  const head=$('n12h');if(head)head.textContent=`Next ${N} hours`;
  if(hr.length<PAST+2){el.innerHTML='<div class="nod">Hourly forecast not available</div>';painting=false;return;}
- const fh=hr.filter(h=>!h._past);
- el.innerHTML=chart(hr,frameW)+`<div class="lg"><span><i class="tp"></i>Forecast °F</span><span><i class="ob"></i>Observed (station)</span><span><i class="rn"></i>Rain %</span>${fh.some(h=>ok(h.sky))?'<span><i class="cd"></i>Cloud %</span>':''}<span><i class="fz"></i>Freezing</span><span>➤ Wind mph · g = gust</span><span><i class="bw"></i>Watch 30+</span><span><i class="ba"></i>Advisory 45+</span><span><i class="bx"></i>Warning 58+</span></div><div class="n12x">${summary(fh)}</div>`;
+ const fh=hr.filter(h=>!h._past),anyF=fh.some(h=>feelOf(h)!=null);
+ el.innerHTML=chart(hr,frameW)+`<div class="lg"><span><i class="tp"></i>Forecast °F</span><span><i class="ob"></i>Observed (station)</span><span><i class="rn"></i>Rain %</span>${fh.some(h=>ok(h.sky))?'<span><i class="cd"></i>Cloud %</span>':''}<span><i class="fz"></i>Freezing</span><span>➤ Wind mph · g = gust</span>${anyF?'<span><i class="fl"></i>Feels like</span>':''}<span><i class="bw"></i>Watch 30+</span><span><i class="ba"></i>Advisory 45+</span><span><i class="bx"></i>Warning 58+</span></div><div class="n12x">${summary(fh)}</div>`;
  painting=false;
 }
 window.renderNext12=function(hourly,gridT){if(hourly)last=hourly;if(gridT)lastG=gridT;if(obs===null){obs=[];loadObs();}paint();};
