@@ -56,6 +56,17 @@ function clause(a,lead){
  if(a.pr)return`${sky} ${a.lb} with ${a.pr.txt}${frostTxt?`, then ${fz} (low ${lo}°F)`:`, low ${lo}°F`}${w?', '+w:''}`;
  if(frostTxt)return`${sky} with ${fz} ${a.lb} (low ${lo}°F)${w?', '+w:''}`;
  return`${sky} ${a.lb}, low ${lo}°F${w?', '+w:''}`;}
+function coldChill(hourly,now){
+ // Coldest wind chill over the next 24 h. Mention it when it is about 10°F or below.
+ const end=now+24*H;let best=null;
+ (hourly||[]).forEach(h=>{
+  const t=Date.parse(h.startTime);
+  if(!isFinite(t)||t<now-H||t>=end)return;
+  if(h.chill==null||!isFinite(+h.chill))return;
+  const v=Math.round(+h.chill);
+  if(!best||v<best.v)best={v,t};
+ });
+ return best&&best.v<=10?best:null;}
 function summarize(fc,now){
  now=now??Date.now();const end=now+36*H;
  if(!fc||!Array.isArray(fc.hourly)||!Array.isArray(fc.daily)||!fc.hourly.length)return null;
@@ -71,6 +82,8 @@ function summarize(fc,now){
  if(!s){ // lead risk lies beyond the clauses that fit: lead with it, then the first period
   s=[clause(A[li],true),clause(A[0],false)].join('; ');s=s.charAt(0).toUpperCase()+s.slice(1)+'.';}
  const r=li>=0?A[li].risk:null;
+ const chill=coldChill(fc.hourly,now);
+ if(chill){const n=chill.v<0?'−'+Math.abs(chill.v):String(chill.v);s+=' Wind chill '+n+'°F around '+hm(chill.t)+'.';}
  return{text:s,accent:r?r.c:null,kind:r?r.kind:null};}
 root.wxSummarize=summarize;
 if(typeof document!=='undefined'){let last=null;

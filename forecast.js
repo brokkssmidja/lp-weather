@@ -1,5 +1,5 @@
 (function(){
-const DEF={lat:44.2416,lon:-73.9835},TTL=30*60*1000,KEY='lpw-fc10';
+const DEF={lat:44.2416,lon:-73.9835},TTL=30*60*1000,KEY='lpw-fc11';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function icon(s,night){s=(s||'').toLowerCase();
@@ -13,19 +13,31 @@ function dur(s){const m=/P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?/.exec(s)||[];r
 function gridHours(g,k){const o={};(g?.properties?.[k]?.values||[]).forEach(v=>{const[a,b]=v.validTime.split('/'),t0=Date.parse(a),n=Math.max(1,Math.round(dur(b)/36e5));
  for(let q=0;q<n;q++)o[t0+q*36e5]=v.value;});return o;}
 const skyHours=g=>gridHours(g,'skyCover');
+const WDIR={N:0,NNE:22.5,NE:45,ENE:67.5,E:90,ESE:112.5,SE:135,SSE:157.5,S:180,SSW:202.5,SW:225,WSW:247.5,W:270,WNW:292.5,NW:315,NNW:337.5};
+const OPP={N:'S',NNE:'SSW',NE:'SW',ENE:'WSW',E:'W',ESE:'WNW',SE:'NW',SSE:'NNW',S:'N',SSW:'NNE',SW:'NE',WSW:'ENE',W:'E',WNW:'ESE',NW:'SE',NNW:'SSE'};
+function windBit(p){
+ const dir=String(p.windDirection||'').trim(),raw=String(p.windSpeed||'').trim();
+ if(!dir&&!raw)return'';
+ const sp=raw.replace(/\s+to\s+/gi,'–'),deg=WDIR[dir];
+ const arrow=deg==null?'':`<svg class="darr" viewBox="-8 -8 16 16" aria-hidden="true"><g transform="rotate(${(deg+180)%360})"><path d="M0,-6.2 L3.15,2.8 L0,.9 L-3.15,2.8 Z" fill="#e7eef6"/></g></svg>`;
+ const tip=dir?`From ${dir}${OPP[dir]?', blowing toward '+OPP[dir]:''}${raw?', '+raw:''}. Arrow points downwind.`:raw;
+ return `<div class="wd" title="${esc(tip)}">${arrow}<span>${esc([dir,sp].filter(Boolean).join(' '))}</span></div>`;
+}
 async function getFc(){
  const ll=window.LKPL||DEF,pt=await j(`https://api.weather.gov/points/${ll.lat.toFixed(4)},${ll.lon.toFixed(4)}`);
  const [d,h,g]=await Promise.all([j(pt.properties.forecast),j(pt.properties.forecastHourly),
   pt.properties.forecastGridData?j(pt.properties.forecastGridData).catch(()=>null):Promise.resolve(null)]);
  const sk=skyHours(g),gu=gridHours(g,'windGust'),gk=String(g?.properties?.windGust?.uom||'km_h');
+ const wcU=String(g?.properties?.windChill?.uom||'degC'),wcR=gridHours(g,'windChill');
  const toMph=v=>v==null?null:/km_h/.test(gk)?v*0.621371:/m_s/.test(gk)?v*2.23694:/kt/.test(gk)?v*1.15078:v;
- const hourly=h.properties.periods.slice(0,168).map(p=>{const t=Date.parse(p.startTime),v=sk[t];return Object.assign(p,{sky:v==null?null:v,gust:toMph(gu[t]??null)});});
+ const chillF=v=>v==null||!isFinite(+v)?null:Math.round(/degF/.test(wcU)?+v:+v*9/5+32);
+ const hourly=h.properties.periods.slice(0,168).map(p=>{const t=Date.parse(p.startTime),v=sk[t];return Object.assign(p,{sky:v==null?null:v,gust:toMph(gu[t]??null),chill:chillF(wcR[t])});});
  const gtU=String(g?.properties?.temperature?.uom||'degC'),gtR=gridHours(g,'temperature'),gridT={};for(const k in gtR)if(gtR[k]!=null)gridT[k]=Math.round(/degF/.test(gtU)?gtR[k]:gtR[k]*9/5+32);
  return{at:Date.now(),daily:d.properties.periods,hourly,gridT,hasSky:!!g&&Object.keys(sk).length>0};}
 function part(p,lbl){if(!p)return`<div class="pt"><div class="pl">${lbl}</div><div class="t">—</div></div>`;
  const pp=p.probabilityOfPrecipitation?.value||0;
  return`<div class="pt"><div class="pl">${esc(p.name)}</div><div class="i">${icon(p.shortForecast,!p.isDaytime)}</div>
-  <div class="hl${p.isDaytime?'':' lo'}">${p.temperature}°</div><div class="pp">💧 ${pp}%</div><div class="t">${esc(p.shortForecast)}</div></div>`;}
+  <div class="hl${p.isDaytime?'':' lo'}">${p.temperature}°</div><div class="pp">💧 ${pp}%</div>${windBit(p)}<div class="t">${esc(p.shortForecast)}</div></div>`;}
 function days(per){
  const out=[];let i=0;
  while(i<per.length){const p=per[i];

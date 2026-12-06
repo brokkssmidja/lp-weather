@@ -29,6 +29,18 @@ h2{font-size:1rem;font-weight:600;margin:20px 0 8px;text-align:left;opacity:.9}
 .n12x{display:flex;flex-direction:column;gap:3px;margin-top:8px;font-size:.75rem;text-align:left;opacity:.9}.c .n12x span{font-size:.75rem}.n12x b{display:inline;font-size:.75rem;opacity:.85;font-weight:600}
 .wsum{font-size:1.06rem;line-height:1.4;margin:6px 0 4px;padding:9px 12px;border-radius:12px;background:#ffffff14;border-left:4px solid #ffffff44;text-align:left}.wsum.a-frost{border-left-color:#7fd8ff;background:rgba(127,216,255,.10)}.wsum.a-rain,.wsum.a-snow{border-left-color:#2b7bd6;background:rgba(43,123,214,.16)}.wsum.a-snow{border-left-color:#9fd3ff}.wsum.a-yellow{border-left-color:#ffd166;background:rgba(255,214,102,.10)}.wsum.a-orange{border-left-color:#ff9f43;background:rgba(255,159,67,.12)}.wsum.a-red{border-left-color:#ff6b6b;background:rgba(255,90,90,.14)}
 .nav{display:flex;justify-content:center;align-items:center;gap:2px;margin:0 0 6px;white-space:nowrap}.nav i{font-style:normal;opacity:.45;font-size:.8rem}.nv{display:inline-flex;align-items:center;min-height:40px;padding:0 13px;border-radius:20px;font-size:.88rem;font-weight:500;color:#cfe3f2;text-decoration:none}a.nv:hover,a.nv:focus-visible{background:#ffffff1a;color:#fff}.nv.on{background:#ffffff26;color:#fff;font-weight:700;cursor:default}
+.windnow{grid-column:1 / -1}.windrow{display:flex;align-items:center;gap:12px;margin-top:2px}
+.warrow{width:48px;height:48px;flex:none;border-radius:50%;background:#ffffff1f;display:flex;align-items:center;justify-content:center}
+.warrow[hidden]{display:none}.warrow svg{width:30px;height:30px;display:block}
+.wmeta{text-align:left;min-width:0}.wmeta #wdir{display:block;font-size:1.45rem;font-weight:700;line-height:1.05;letter-spacing:.01em}
+.wmeta #wind{display:block;font-size:1.02rem;opacity:.92;margin-top:3px}
+.wd{display:flex;align-items:center;justify-content:center;gap:3px;margin-top:3px;min-width:0}
+.wd .darr{width:14px;height:14px;flex:none}.wd span{font-size:.72rem;line-height:1.15;opacity:.95}
+.day{overflow:hidden}.day .pt{min-width:0}
+.lg .fl{width:14px;height:3px;background:#9fd8ff;border-radius:2px}
+.lg .rc{width:10px;height:10px;border-radius:2px}
+.lg .rc0{background:#9ec9e8}.lg .rc1{background:#6ee7b7}.lg .rc2{background:#ffd166}.lg .rc3{background:#ff9f43}.lg .rc4{background:#ff6b6b}
+.lg .rcalm{width:10px;height:10px;border-radius:50%;background:#ffffff73}
 #ferr{color:#ffb4b4;font-size:.85rem}#ftime{font-size:.75rem;opacity:.7;margin-top:6px}
 </style></head><body><main>
 <nav class="nav" aria-label="Weather stations"><span class="nv on" aria-current="page">Lake Placid</span><i aria-hidden="true">·</i><a class="nv" href="../gabriels-weather/">Gabriels</a><i aria-hidden="true">·</i><a class="nv" href="../whiteface-weather/">Whiteface</a></nav>
@@ -42,12 +54,16 @@ h2{font-size:1rem;font-weight:600;margin:20px 0 8px;text-align:left;opacity:.9}
 <div class="c chart"><b id="chartsub">Uihlein Farm measured temperature, then the NWS forecast</b><div id="chart"><div class="nod">Loading…</div></div></div>
 <h2>Wind</h2>
 <div class="c chart"><b id="windsub">LKPL measured and NWS forecast · mph</b><div id="wchart"><div class="nod">Loading…</div></div></div>
-<div id="werr" class="werr"></div></div>
+<div id="werr" class="werr"></div>
+<div class="n12hd"><h2>Wind rose</h2><div id="roset" class="tg" role="group" aria-label="Wind rose period"><button type="button" data-rose="7" aria-pressed="false">7 day</button><button type="button" data-rose="30" class="on" aria-pressed="true">30 day</button></div></div>
+<div class="c chart"><b id="rosesub">Bars point where the wind comes from · mph</b><div id="rose"><div class="nod">Loading…</div></div></div>
+</div>
 <div id="days" class="days"></div>
 <div id="ferr"></div><div id="ftime"></div>
 <h2>Current conditions</h2>
 <div class="grid">
-<div class="c"><b>Wind</b><span id="wind">--</span></div><div class="c"><b>Humidity</b><span id="rh">--</span></div>
+<div class="c windnow"><b>Wind</b><div class="windrow"><div id="warrow" class="warrow" hidden></div><div class="wmeta"><span id="wdir"></span><span id="wind">--</span></div></div></div>
+<div class="c"><b>Humidity</b><span id="rh">--</span></div>
 <div class="c"><b>Dewpoint</b><span id="dew">--</span></div><div class="c"><b>Pressure (station / sea level)</b><span id="pres">--</span></div>
 <div class="c"><b>Precip 6h / 1d</b><span id="p1">--</span></div><div class="c"><b>Precip 3d / 7d</b><span id="p2">--</span></div>
 <div class="c"><b>Snow depth</b><span id="snow">--</span></div><div class="c"><b>Elevation</b><span id="elev">--</span></div>
@@ -63,4 +79,4 @@ h2{font-size:1rem;font-weight:600;margin:20px 0 8px;text-align:left;opacity:.9}
 <button id="refresh">↻ Refresh</button>
 <div id="time"></div><div id="err"></div>
 <p><a href="https://www.nysmesonet.org/weather/local#network=nysm&stid=lkpl" target="_blank" rel="noopener">Full Mesonet page →</a></p>
-</main><script src="app.js?v=21"></script><script src="wind.js?v=21"></script><script src="next12.js?v=21"></script><script src="summary.js?v=21"></script><script src="forecast.js?v=21"></script></body></html>
+</main><script src="app.js?v=24"></script><script src="wind.js?v=24"></script><script src="rose.js?v=24"></script><script src="next12.js?v=24"></script><script src="summary.js?v=24"></script><script src="forecast.js?v=24"></script></body></html>
