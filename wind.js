@@ -245,7 +245,9 @@ function drawWind(){
   const px=xfn(p.t),py=y(p.g);
   let x0=Math.max(xMin,Math.min(px-w/2,xMax-w));
   const blocks=top=>top<T+1||top+h>yb-2||placed.some(b=>boxesOverlap(b,{x0,top,w,h}))||(bandN&&boxesOverlap({x0,top,w,h},bandZone));
-  let top=py-10-h; if(blocks(top))top=py+8; if(blocks(top))top=Math.max(T+1,Math.min(py-10-h,yb-2-h));
+  let top=py-10-h; if(blocks(top))top=py+8;
+  if(blocks(top)&&bandN)top=bandZone.top+bandZone.h+3;
+  if(blocks(top))top=Math.max(T+1,Math.min(py-10-h,yb-2-h));
   const col=gcol(p.g);
   s+=`<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="3.3" fill="#0b3d5c" stroke="${col}" stroke-width="1.6"/>`;
   s+=`<rect x="${x0.toFixed(1)}" y="${top.toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="3.5" fill="#0b3d5c" fill-opacity=".93"/>`;
