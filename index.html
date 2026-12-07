@@ -41,6 +41,33 @@ h2{font-size:1rem;font-weight:600;margin:20px 0 8px;text-align:left;opacity:.9}
 .lg .rc{width:10px;height:10px;border-radius:2px}
 .lg .rc0{background:#9ec9e8}.lg .rc1{background:#6ee7b7}.lg .rc2{background:#ffd166}.lg .rc3{background:#ff9f43}.lg .rc4{background:#ff6b6b}
 .lg .rcalm{width:10px;height:10px;border-radius:50%;background:#ffffff73}
+.winspect{position:relative;touch-action:pan-y;overscroll-behavior-x:none;cursor:crosshair;user-select:none;-webkit-user-select:none}
+.wcross{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 0 1px #0b3d5ccc;pointer-events:none;z-index:4}
+.wcross[hidden]{display:none}
+.wread{box-sizing:border-box;max-width:100%;margin:4px 2px 0;font-size:.72rem;line-height:1.35;text-align:left;opacity:.65}
+.wread.on{opacity:1;font-size:.75rem;margin-top:6px;padding:5px 8px;border-radius:8px;background:#041e2ee6;border:1px solid #ffffff3d;display:flex;flex-direction:column;gap:1px}
+.wread .ln{display:flex;flex-wrap:wrap;align-items:center;column-gap:8px;row-gap:1px}
+.wread b{font-weight:700}.wread .k{opacity:.75}
+.dirbit{display:inline-flex;align-items:center;gap:2px;white-space:nowrap}
+.dirbit .darr,.wtbl .darr{width:13px;height:13px;flex:none;display:block}
+button.whourtg{display:flex;align-items:center;justify-content:space-between;width:100%;box-sizing:border-box;margin:8px 0 0;padding:7px 10px;border:0;border-radius:10px;background:#ffffff18;color:#fff;font-size:.8rem;font-weight:600}
+button.whourtg .chev{width:7px;height:7px;border-right:2px solid #fff;border-bottom:2px solid #fff;transform:rotate(45deg) translateY(-2px);flex:none}
+button.whourtg[aria-expanded="true"] .chev{transform:rotate(225deg) translateY(-1px)}
+.wtbl{max-height:320px;overflow-x:hidden;overflow-y:auto;margin-top:6px;scroll-behavior:smooth;-webkit-overflow-scrolling:touch;border-radius:8px}
+.wtbl table{width:100%;border-collapse:collapse;font-size:.74rem;line-height:1.2;table-layout:fixed;text-align:left}
+.wtbl th,.wtbl td{padding:5px 3px;white-space:nowrap;overflow:hidden}
+.wtbl thead th{position:sticky;top:0;background:#24516d;z-index:1;font-size:.68rem;font-weight:600;text-align:right}
+.wtbl th:first-child,.wtbl td:first-child{text-align:left;width:34%}
+.wtbl th:nth-child(2),.wtbl td:nth-child(2),.wtbl th:nth-child(3),.wtbl td:nth-child(3){width:14%;text-align:right}
+.wtbl th:nth-child(4),.wtbl td:nth-child(4){width:22%;text-align:left;padding-left:6px}
+.wtbl th:nth-child(5),.wtbl td:nth-child(5){width:16%;text-align:right;font-variant-numeric:tabular-nums}
+.wtbl td:nth-child(2),.wtbl td:nth-child(3){font-variant-numeric:tabular-nums}
+.wtbl tbody td{border-top:1px solid #ffffff14}
+.wtbl .wdcell{display:inline-flex;align-items:center;gap:2px}
+.wtbl tr.meas{color:#93aaba}
+.wtbl tr.now{color:#fff;background:#ffffff2b;font-weight:700}
+.wtbl tr.now td:first-child{box-shadow:inset 3px 0 0 #fff}
+.wtbl .nowtag{font-size:.62rem;font-weight:700;letter-spacing:.02em;margin-left:4px;padding:0 4px;border-radius:6px;background:#f4f8ff;color:#0b3d5c;vertical-align:1px}
 #ferr{color:#ffb4b4;font-size:.85rem}#ftime{font-size:.75rem;opacity:.7;margin-top:6px}
 </style></head><body><main>
 <nav class="nav" aria-label="Weather stations"><span class="nv on" aria-current="page">Lake Placid</span><i aria-hidden="true">·</i><a class="nv" href="../gabriels-weather/">Gabriels</a><i aria-hidden="true">·</i><a class="nv" href="../whiteface-weather/">Whiteface</a></nav>
@@ -53,7 +80,9 @@ h2{font-size:1rem;font-weight:600;margin:20px 0 8px;text-align:left;opacity:.9}
 <p id="scalenote" class="scalenote">Same clock on both graphs. Shaded 24 h is stretched about 3×; the dashed line is now.</p>
 <div class="c chart"><b id="chartsub">Uihlein Farm measured temperature, then the NWS forecast</b><div id="chart"><div class="nod">Loading…</div></div></div>
 <h2>Wind</h2>
-<div class="c chart"><b id="windsub">LKPL measured and NWS forecast · mph</b><div id="wchart"><div class="nod">Loading…</div></div></div>
+<div class="c chart"><b id="windsub">LKPL measured and NWS forecast · mph</b><div id="wchart"><div class="nod">Loading…</div></div>
+<button type="button" id="whourtg" class="whourtg" aria-expanded="false" aria-controls="whour"><span>Hourly wind</span><span class="chev" aria-hidden="true"></span></button>
+<div id="whour" class="wtbl" hidden><table><thead><tr><th scope="col">Time</th><th scope="col">Speed</th><th scope="col">Gust</th><th scope="col">Dir</th><th scope="col">Chill</th></tr></thead><tbody id="whourb"></tbody></table></div></div>
 <div id="werr" class="werr"></div>
 <div class="n12hd"><h2>Wind rose</h2><div id="roset" class="tg" role="group" aria-label="Wind rose period"><button type="button" data-rose="7" aria-pressed="false">7 day</button><button type="button" data-rose="30" class="on" aria-pressed="true">30 day</button></div></div>
 <div class="c chart"><b id="rosesub">Bars point where the wind comes from · mph</b><div id="rose"><div class="nod">Loading…</div></div></div>
@@ -79,4 +108,4 @@ h2{font-size:1rem;font-weight:600;margin:20px 0 8px;text-align:left;opacity:.9}
 <button id="refresh">↻ Refresh</button>
 <div id="time"></div><div id="err"></div>
 <p><a href="https://www.nysmesonet.org/weather/local#network=nysm&stid=lkpl" target="_blank" rel="noopener">Full Mesonet page →</a></p>
-</main><script src="app.js?v=24"></script><script src="wind.js?v=24"></script><script src="rose.js?v=24"></script><script src="next12.js?v=24"></script><script src="summary.js?v=24"></script><script src="forecast.js?v=24"></script></body></html>
+</main><script src="app.js?v=25"></script><script src="wind.js?v=25"></script><script src="rose.js?v=25"></script><script src="next12.js?v=25"></script><script src="summary.js?v=25"></script><script src="forecast.js?v=25"></script></body></html>
