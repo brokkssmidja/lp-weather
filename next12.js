@@ -18,8 +18,9 @@ function icon(s,night){s=(s||'').toLowerCase();
 const hrLbl=t=>{const hh=+new Date(t).toLocaleString('en-US',{...tz,hour:'numeric',hour12:false})%24;return[String(hh%12||12),hh<12?'AM':'PM'];};
 const spd=w=>{const m=String(w||'').match(/\d+/g);return m?Math.max(...m.map(Number)):null;};
 const pill=(x,y,t,fill,fs,anc,fw)=>{const w=String(t).length*fs*0.6+6,h=fs+4,x0=anc==='end'?x-w+3:anc==='start'?x-3:x-w/2;return`<rect x="${x0.toFixed(1)}" y="${(y-fs*0.82-2).toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="3.5" fill="#0b3d5c" fill-opacity=".88"/><text x="${x}" y="${y}" fill="${fill}" font-size="${fs}" font-weight="${fw||700}" text-anchor="${anc||'middle'}">${t}</text>`;};
-let N=+(localStorage.getItem('lpw-n12')||12);if(N!==6&&N!==12)N=12;let last=null,lastG=null,obs=null,lastW=0,painting=false;
-const PAST=3,STN='lkpl',HOUR=36e5,MINCOL=22;
+const WX=window.WX||{},N12KEY=(WX.keys&&WX.keys.n12)||'lpw-n12';
+let N=+(localStorage.getItem(N12KEY)||12);if(N!==6&&N!==12)N=12;let last=null,lastG=null,obs=null,lastW=0,painting=false;
+const PAST=3,STN=WX.station||'lkpl',HOUR=36e5,MINCOL=22;
 // observed 2 m air temp (NYS Mesonet timeseries2, 5-min) — same API as measured wind
 async function loadObs(){try{const start=new Date(Date.now()-(PAST+1.5)*HOUR).toISOString().slice(0,19);
  const r=await fetch('https://api.nysmesonet.org/data/dynserv/timeseries2',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({dataset:'nysm',variables:['tair'],start,end:'latest',stations:[STN]})});
@@ -125,7 +126,7 @@ function paint(){
  painting=false;
 }
 window.renderNext12=function(hourly,gridT){if(hourly)last=hourly;if(gridT)lastG=gridT;if(obs===null){obs=[];loadObs();}paint();};
-document.addEventListener('click',e=>{const b=e.target.closest('#n12t button');if(!b)return;N=+b.dataset.n;localStorage.setItem('lpw-n12',N);renderNext12();});
+document.addEventListener('click',e=>{const b=e.target.closest('#n12t button');if(!b)return;N=+b.dataset.n;localStorage.setItem(N12KEY,N);renderNext12();});
 const n12el=$('n12');
 if(n12el&&window.ResizeObserver)new ResizeObserver(()=>{if(painting)return;const w=n12el.clientWidth;if(w>40&&Math.abs(w-lastW)>1)renderNext12();}).observe(n12el);
 setInterval(()=>{renderNext12();loadObs();},5*60*1000);

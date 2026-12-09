@@ -1,7 +1,7 @@
 // Wind rose from the same Mesonet timeseries the wind chart uses. Binned in the browser; nothing is republished.
 (function(){
 const $=id=>document.getElementById(id);
-const KEY='lpw-rose1',SPANKEY='lpw-rose-span',TTL=60*60*1000,STN='lkpl';
+const WX=window.WX||{},KEY=(WX.keys&&WX.keys.rose)||'lpw-rose1',SPANKEY=(WX.keys&&WX.keys.roseSpan)||'lpw-rose-span',TTL=60*60*1000,STN=WX.station||'lkpl',TAG=WX.tag||'LKPL';
 const MPH=m=>m*2.23694;
 const NAMES=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
 const BANDS=[{n:'<5',c:'#9ec9e8'},{n:'5–10',c:'#6ee7b7'},{n:'10–20',c:'#ffd166'},{n:'20–30',c:'#ff9f43'},{n:'30+',c:'#ff6b6b'}];
@@ -62,7 +62,7 @@ function draw(bin,days){
   s+=`<text x="${x.toFixed(1)}" y="${(y+fs*0.35).toFixed(1)}" fill="${card?'#fff':'#ffffffcc'}" font-size="${fs}" font-weight="${card?700:600}" text-anchor="middle">${name}</text>`;
  });
  const peak=calm>best?`Mostly calm · ${calmPct}%`:`Most from ${NAMES[bestI]} · ${peakPct}%`;
- const aria=`Wind rose, last ${days} days at LKPL, ${n} observations. ${peak}. Bars point where the wind comes from. Speed bands are mph. Calm, under 1 mph, is the center.`;
+ const aria=`Wind rose, last ${days} days at ${TAG}, ${n} observations. ${peak}. Bars point where the wind comes from. Speed bands are mph. Calm, under 1 mph, is the center.`;
  const lg=`<div class="lg"><span>${esc(peak)}</span><span><i class="rcalm"></i>${esc('Calm <1')}</span>${BANDS.map((b,i)=>`<span><i class="rc rc${i}"></i>${esc(b.n)}</span>`).join('')}</div>`;
  el.innerHTML=`<svg class="axis" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(aria)}">${s}</svg>${lg}`;
 }

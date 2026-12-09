@@ -1,4 +1,5 @@
 const URL_='https://api.nysmesonet.org/data/index.php/geojson/nysm/latest';
+const WX=window.WX||{},STID=WX.stid||'LKPL';
 const $=id=>document.getElementById(id);
 const F=c=>c*9/5+32, MPH=m=>m*2.23694, IN=mm=>mm/25.4, INHG=h=>h*0.02953;
 const r=(v,d=0)=>v==null||isNaN(v)?'--':(+v).toFixed(d);
@@ -29,21 +30,22 @@ const DFC=d=>ok(d)?`${d*9/5>=0?'+':''}${r(d*9/5,1)}°F / ${d>=0?'+':''}${r(d,1)}
 function sky(w){return w<5?'Dark':w<200?'Overcast':w<600?'Partly sunny':'Sunny';}
 function groundSky(p,tf,mph){
   for(const d of ['05','25','50']){
-    $('ts'+d).textContent=FC(p['TS'+d]);
-    const z=p['FZ'+d];$('fz'+d).textContent=ok(z)?(+z===1?'Frozen':'Not frozen'):'--';
-    $('sm'+d).textContent=ok(p['SM'+d])?r(p['SM'+d]*100)+'%':'--';}
-  $('srad').textContent=ok(p.SRAD)?`${r(p.SRAD)} W/m² · ${sky(+p.SRAD)}`:'--';
-  const dc=ok(p.TAIR)&&ok(p.RELH)&&p.RELH>0?dewC(+p.TAIR,+p.RELH):null;$('gdew').textContent=FC(dc);
-  let show=false;if(ok(p.TAIR)&&ok(p.RELH)&&ok(p.WSPD)){const fl=feelsF(tf,+p.RELH,mph);
+    const ts=$('ts'+d);if(!ts)continue;
+    ts.textContent=FC(p['TS'+d]);
+    const z=p['FZ'+d],fz=$('fz'+d);if(fz)fz.textContent=ok(z)?(+z===1?'Frozen':'Not frozen'):'--';
+    const sm=$('sm'+d);if(sm)sm.textContent=ok(p['SM'+d])?r(p['SM'+d]*100)+'%':'--';}
+  if($('srad'))$('srad').textContent=ok(p.SRAD)?`${r(p.SRAD)} W/m² · ${sky(+p.SRAD)}`:'--';
+  const dc=ok(p.TAIR)&&ok(p.RELH)&&p.RELH>0?dewC(+p.TAIR,+p.RELH):null;if($('gdew'))$('gdew').textContent=FC(dc);
+  let show=false;if($('gfeels')&&ok(p.TAIR)&&ok(p.RELH)&&ok(p.WSPD)){const fl=feelsF(tf,+p.RELH,mph);
     if(Math.abs(fl-tf)>=2){show=true;$('gfeels').textContent=`${r(fl)}°F / ${r((fl-32)*5/9,1)}°C`;}}
-  $('gfeelsc').hidden=!show;
-  const dd=ok(p.TA9M)&&ok(p.TAIR)?p.TA9M-p.TAIR:null;$('inv').textContent=DFC(dd);
-  $('invn').textContent=dd!=null&&dd>1?'Warmer air above, frost risk in low spots':'';}
+  if($('gfeelsc'))$('gfeelsc').hidden=!show;
+  const dd=ok(p.TA9M)&&ok(p.TAIR)?p.TA9M-p.TAIR:null;if($('inv'))$('inv').textContent=DFC(dd);
+  if($('invn'))$('invn').textContent=dd!=null&&dd>1?'Warmer air above, frost risk in low spots':'';}
 async function load(){
   $('err').textContent='';$('time').textContent='Loading…';
   try{
     const res=await fetch(URL_,{cache:'no-store'});if(!res.ok)throw new Error('HTTP '+res.status);
-    const j=await res.json();const f=j.features.find(x=>x.properties.STID==='LKPL');if(!f)throw new Error('Station not found');
+    const j=await res.json();const f=j.features.find(x=>x.properties.STID===STID);if(!f)throw new Error('Station not found');
     window.LKPL={lat:f.geometry.coordinates[1],lon:f.geometry.coordinates[0]};
     const p=f.properties,tf=F(p.TAIR),mph=MPH(p.WSPD||0);
     $('temp').textContent=r(tf)+'°F';$('tempc').textContent=r(p.TAIR)+'°C';
@@ -54,7 +56,7 @@ async function load(){
     $('pres').textContent=`${r(INHG(p.PRES),2)} / ${r(INHG(slp(p.PRES,p.ELEV,p.TAIR)),2)} in`;
     $('p1').textContent=`${r(IN(p.PRECIP6H),2)} / ${r(IN(p.PRECIP1D),2)} in`;
     $('p2').textContent=`${r(IN(p.PRECIP3D),2)} / ${r(IN(p.PRECIP7D),2)} in`;
-    $('snow').textContent=p.SNOW_DEPTH==null?'n/a':r(p.SNOW_DEPTH/2.54,1)+' in';
+    if($('snow'))$('snow').textContent=p.SNOW_DEPTH==null?'n/a':r(p.SNOW_DEPTH/2.54,1)+' in';
     $('elev').textContent=r(p.ELEV*3.28084)+' ft';
     groundSky(p,tf,mph);
     $('time').textContent='Observed '+new Date(p.TIME).toLocaleString('en-US',{timeZone:'America/New_York',weekday:'short',hour:'numeric',minute:'2-digit',month:'short',day:'numeric'})+' ET';
@@ -62,4 +64,4 @@ async function load(){
 }
 $('refresh').onclick=()=>{load();window.loadForecast&&loadForecast(true);window.loadWindObs&&loadWindObs();window.loadWindRose&&loadWindRose();};load();setInterval(load,5*60*1000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)load();});
-if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+if('serviceWorker'in navigator)navigator.serviceWorker.register((window.WX&&window.WX.sw)||'sw.js');
