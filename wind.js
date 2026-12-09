@@ -1,5 +1,7 @@
 (function(){
 const $=id=>document.getElementById(id);
+const WX=window.WX||{},STN=WX.station||'lkpl',TAG=WX.tag||'LKPL';
+const SPANKEY=(WX.keys&&WX.keys.span)||'lpw-span';
 const DIRS={N:0,NNE:22.5,NE:45,ENE:67.5,E:90,ESE:112.5,SE:135,SSE:157.5,S:180,SSW:202.5,SW:225,WSW:247.5,W:270,WNW:292.5,NW:315,NNW:337.5};
 const TZ='America/New_York',HOUR=36e5,DAY=864e5;
 const ok=v=>v!=null&&isFinite(v);
@@ -288,7 +290,7 @@ function dirRibbon(obs,fc,rg,x){
 // are the same CSS width, so "now" is the same screen x at every viewport.
 const W=400,H=196,T=16,B=40,L=38,R=46,PAST=0.38;
 let mode='week',fcEnd=0,synced=0;
-try{const s=localStorage.getItem('lpw-span');if(s==='48h'||s==='week')mode=s;}catch(e){}
+try{const s=localStorage.getItem(SPANKEY);if(s==='48h'||s==='week')mode=s;}catch(e){}
 function syncNow(){synced=Math.floor(Date.now()/60000)*60000;return synced;}
 function setForecastEnd(t){if(t>0&&isFinite(t)){fcEnd=t;syncChrome();}}
 function range(){
@@ -298,7 +300,7 @@ function range(){
  return{t0:now-24*HOUR,t1,now,mode};
 }
 // Wind's own window. 8 day is the week view above. 2 day is linear, 12 h back and 36 h ahead.
-const WKEY='lpw-wspan';
+const WKEY=(WX.keys&&WX.keys.wspan)||'lpw-wspan';
 let wmode='8d';
 try{const s=localStorage.getItem(WKEY);if(s==='2d'||s==='8d')wmode=s;}catch(e){}
 function windRange(){
@@ -409,7 +411,7 @@ function setWind(m){
 }
 function setMode(m){
  if(m!=='48h'&&m!=='week')return;
- mode=m;try{localStorage.setItem('lpw-span',mode);}catch(e){}
+ mode=m;try{localStorage.setItem(SPANKEY,mode);}catch(e){}
  syncNow();syncChrome();
  window.redrawForecastChart&&window.redrawForecastChart();
  drawWind();
@@ -498,7 +500,7 @@ function drawWind(){
  addPeak(pkObs,'measured',xm,L+2,xn-4);
  addPeak(pkFc,'forecast',xf,xn+4,W-R-2);
  const ribbon=dirRibbon(obs,fc,rg,x);
- const aria=(rg.mode==='2d'?'Wind from 12 hours ago through 36 hours ahead. ':'Wind on a shared clock from 24 hours ago to the end of the forecast. ')+'Solid lines are LKPL measurements left of now; dashed lines are the NWS forecast. Arrows point downwind and the letter under each one is where the wind comes from.'
+ const aria=(rg.mode==='2d'?'Wind from 12 hours ago through 36 hours ahead. ':'Wind on a shared clock from 24 hours ago to the end of the forecast. ')+'Solid lines are '+TAG+' measurements left of now; dashed lines are the NWS forecast. Arrows point downwind and the letter under each one is where the wind comes from.'
   +(pkObs?` Measured peak ${Math.round(pkObs.g)} mph.`:'')+(pkFc?` Forecast peak ${Math.round(pkFc.g)} mph.`:'');
  ensureChart();
  $('wsvg').innerHTML=`<svg class="axis" viewBox="0 0 ${W} ${H+(ribbon?DR:0)}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${aria}">${s}${ribbon}</svg>`;
@@ -514,7 +516,7 @@ async function measured(){
  try{
   const start=new Date(Date.now()-25*HOUR).toISOString().replace('Z','');
   const r=await fetch('https://api.nysmesonet.org/data/dynserv/timeseries2',{method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({dataset:'nysm',variables:['wspd_sonic','wmax_sonic','wdir_sonic','tair'],start,end:'latest',stations:['lkpl']})});
+   body:JSON.stringify({dataset:'nysm',variables:['wspd_sonic','wmax_sonic','wdir_sonic','tair'],start,end:'latest',stations:[STN]})});
   if(!r.ok)throw new Error('HTTP '+r.status);
   const j=(await r.json()).response,tm=j.coords.time.data,dv=j.data_vars;
   const get=(k,i)=>{const v=dv[k]?.data?.[0]?.[i];if(v==null)return null;const sc=dv[k].attrs?.scale_factor??1;return v*sc;};
