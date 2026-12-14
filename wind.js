@@ -12,7 +12,12 @@ const gcol=g=>g>=58?'#ff6b6b':g>=45?'#ff9f43':g>=30?'#ffd166':'#f78fb3';
 const hhOf=t=>+new Date(t).toLocaleString('en-US',{timeZone:TZ,hour:'numeric',hour12:false})%24;
 const wdOf=t=>new Date(t).toLocaleString('en-US',{timeZone:TZ,weekday:'short'});
 const clk=hh=>(hh%12||12)+(hh<12?'a':'p');
-const when=t=>new Date(t).toLocaleString('en-US',{timeZone:TZ,weekday:'short',hour:'numeric',minute:'2-digit'});
+function shortWhen(t){
+ const wd=new Date(t).toLocaleString('en-US',{timeZone:TZ,weekday:'short'});
+ const hm=new Date(t).toLocaleString('en-US',{timeZone:TZ,hour:'numeric',minute:'2-digit'});
+ const m=/(\d+):(\d+)\s*([AP])/i.exec(hm);
+ return {wd,clock:m?m[1]+':'+m[2]+m[3].toLowerCase():hm};
+}
 const CARD16=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
 const fromName=d=>CARD16[Math.round((((d%360)+360)%360)/22.5)%16];
 const DR=34;
@@ -514,30 +519,65 @@ function drawWind(){
   s+=`<text x="${W-R-3}" y="${ly}" fill="${b.c}" font-size="8" font-weight="600" text-anchor="end">${b.name} ${b.lbl}</text>`;
   ly+=11;}
  s+=front(rg);
- const placed=[];
- function addPeak(p,kind,xfn,xMin,xMax){if(!p)return;
-  const lines=[`Peak ${Math.round(p.g)} mph (${Math.round(p.g*0.44704)} m/s)`,`${when(p.t)} · ${kind}`];
-  const fs=8,lh=fs+4,w=Math.max(...lines.map(t=>t.length))*fs*0.54+14,h=lines.length*lh+4;
-  const px=xfn(p.t),py=y(p.g);
-  let x0=Math.max(xMin,Math.min(px-w/2,xMax-w));
-  const blocks=top=>top<T+1||top+h>yb-2||placed.some(b=>boxesOverlap(b,{x0,top,w,h}))||(bandN&&boxesOverlap({x0,top,w,h},bandZone));
-  let top=py-10-h; if(blocks(top))top=py+8;
-  if(blocks(top)&&bandN)top=bandZone.top+bandZone.h+3;
-  if(blocks(top))top=Math.max(T+1,Math.min(py-10-h,yb-2-h));
-  // The fallback can land on the threshold names. Keep those readable.
-  if(bandN&&boxesOverlap({x0,top,w,h},bandZone)){
-    let t2=bandZone.top+bandZone.h+4;
-    placed.forEach(b=>{if(boxesOverlap(b,{x0,top:t2,w,h}))t2=Math.max(t2,b.top+b.h+4);});
-    if(t2+h<yb-2)top=t2;
-  }
-  const col=gcol(p.g);
+ const segs=[],placed=[];
+ function pushRun(pts,xfn,key){let prev=null;pts.forEach(p=>{
+  if(!ok(p[key])||(prev&&p.t-prev.t>2*HOUR)){prev=ok(p[key])?p:null;return;}
+  if(prev)segs.push({x1:xfn(prev.t),y1:y(prev[key]),x2:xfn(p.t),y2:y(p[key])});
+  prev=p;
+ });}
+ pushRun(obs,xm,'g');pushRun(obs,xm,'s');pushRun(fcDraw,x,'g');pushRun(fcDraw,x,'s');
+ function addPeak(p,xfn,xMin,xMax){if(!p)return;
+  const mph=Math.round(p.g),tm=shortWhen(p.t),fs=8,h=fs+6,span=xMax-xMin;
+  const wide=text=>{const w=Math.ceil(text.length*fs*0.54+12);return {text,w};};
+  const forms=[`${mph} mph · ${tm.wd} ${tm.clock}`,`${mph} mph · ${tm.clock}`,`${mph} mph`].map(wide).filter(l=>l.w<=span-2);
+  const px=xfn(p.t),py=y(p.g),col=gcol(p.g);
   s+=`<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="3.3" fill="#0b3d5c" stroke="${col}" stroke-width="1.6"/>`;
-  s+=`<rect x="${x0.toFixed(1)}" y="${top.toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="3.5" fill="#0b3d5c" fill-opacity=".93"/>`;
-  lines.forEach((t,i)=>{s+=`<text x="${(x0+w/2).toFixed(1)}" y="${(top+fs+2+i*lh).toFixed(1)}" fill="${col}" font-size="${fs}" font-weight="700" text-anchor="middle">${t}</text>`;});
-  placed.push({x0,top,w,h});
+  if(!forms.length)return;
+  const obstacles=placed.slice();
+  if(bandN)obstacles.push(bandZone);
+  obstacles.push({x0:px-8,top:py-8,w:16,h:16});
+  // y range of a segment where it crosses [x0,x1]. Null when it misses that column.
+  const spanYs=(seg,x0,x1)=>{
+   const ax=seg.x1,ay=seg.y1,bx=seg.x2,by=seg.y2;
+   if(Math.abs(bx-ax)<1e-3){if(ax<x0||ax>x1)return null;return [Math.min(ay,by),Math.max(ay,by)];}
+   const lo=Math.min(ax,bx),hi=Math.max(ax,bx),a=Math.max(lo,x0),b=Math.min(hi,x1);
+   if(b<a-0.01)return null;
+   const yAt=x=>ay+(x-ax)/(bx-ax)*(by-ay);
+   return [Math.min(yAt(a),yAt(b)),Math.max(yAt(a),yAt(b))];
+  };
+  // The pill has to sit in open sky: entirely above every line in its column, or entirely below.
+  const clearSky=box=>{
+   const pad=8;let above=1e9,below=-1e9,any=false;
+   for(let i=0;i<segs.length;i++){
+    const ys=spanYs(segs[i],box.x0-1,box.x0+box.w+1);if(!ys)continue;
+    any=true;if(ys[0]<above)above=ys[0];if(ys[1]>below)below=ys[1];
+   }
+   if(!any)return true;
+   return box.top+box.h+pad<above||box.top-pad>below;
+  };
+  let best=null;
+  for(let fi=0;fi<forms.length&&!best;fi++){
+   const lab=forms[fi],w=lab.w;let score=1e9,slot=null;
+   for(let top=T+2;top<=yb-h-2;top+=4){
+    for(let x0=xMin;x0<=xMax-w;x0+=4){
+     const box={x0,top,w,h};
+     if(obstacles.some(b=>boxesOverlap(b,box)))continue;
+     if(!clearSky(box))continue;
+     const dx=Math.abs(x0+w/2-px),dy=Math.abs(top-(py-8-h));
+     let sc=dx*1.4+dy*0.45;
+     if(top+h<py-3)sc-=24;
+     if(sc<score){score=sc;slot={box,text:lab.text};}
+    }
+   }
+   best=slot;
+  }
+  if(!best)return;
+  placed.push(best.box);
+  s+=`<rect x="${best.box.x0.toFixed(1)}" y="${best.box.top.toFixed(1)}" width="${best.box.w.toFixed(1)}" height="${h}" rx="3.5" fill="#0b3d5c" fill-opacity=".93"/>`;
+  s+=`<text x="${(best.box.x0+best.box.w/2).toFixed(1)}" y="${(best.box.top+fs+1.5).toFixed(1)}" fill="${col}" font-size="${fs}" font-weight="700" text-anchor="middle">${best.text}</text>`;
  }
- addPeak(pkObs,'measured',xm,L+2,xn-4);
- addPeak(pkFc,'forecast',xf,xn+4,W-R-2);
+ addPeak(pkObs,xm,L+2,xn-4);
+ addPeak(pkFc,xf,xn+4,W-R-2);
  const ribbon=dirRibbon(obs,fc,rg,x);
  const aria=(rg.mode==='2d'?'Wind from 12 hours ago through 36 hours ahead. ':'Wind on a shared clock from 24 hours ago to the end of the forecast. ')+'Solid lines are '+TAG+' measurements. Dashed lines are the NWS forecast, including earlier hours left of now. Arrows point downwind and the letter under each one is where the wind comes from.'
   +(pkObs?` Measured peak ${Math.round(pkObs.g)} mph.`:'')+(pkFc?` Forecast peak ${Math.round(pkFc.g)} mph.`:'');
