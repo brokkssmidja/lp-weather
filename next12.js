@@ -16,6 +16,24 @@ function icon(s,night){s=(s||'').toLowerCase();
  if(/mostly cloudy|cloudy|overcast/.test(s))return/partly|mostly sunny|mostly clear/.test(s)?'⛅':'☁️';
  if(/partly/.test(s))return night?'☁️':'⛅';return night?'🌙':'☀️';}
 const hrLbl=t=>{const hh=+new Date(t).toLocaleString('en-US',{...tz,hour:'numeric',hour12:false})%24;return[String(hh%12||12),hh<12?'AM':'PM'];};
+function pastTemp(t){
+ const h=window.LPFcHist&&LPFcHist.get(t);
+ if(h&&ok(h.tf))return h.tf;
+ const f=last&&last.find(x=>Date.parse(x.startTime)===t);
+ if(f&&ok(f.temperature))return f.temperature;
+ if(lastG&&ok(lastG[t]))return lastG[t];
+ return null;
+}
+function n12Miss(rows){
+ const errs=[];
+ rows.filter(h=>h._past&&ok(h.temperature)).forEach(h=>{
+  const t=Date.parse(h.startTime),xs=(obs||[]).filter(o=>o.t>=t&&o.t<t+HOUR);
+  if(xs.length<3)return;
+  errs.push(Math.abs(h.temperature-xs.reduce((a,o)=>a+o.v,0)/xs.length));
+ });
+ if(errs.length<3)return'';
+ return 'Avg miss '+Math.round(errs.reduce((a,b)=>a+b,0)/errs.length)+'°F';
+}
 const spd=w=>{const m=String(w||'').match(/\d+/g);return m?Math.max(...m.map(Number)):null;};
 const pill=(x,y,t,fill,fs,anc,fw)=>{const w=String(t).length*fs*0.6+6,h=fs+4,x0=anc==='end'?x-w+3:anc==='start'?x-3:x-w/2;return`<rect x="${x0.toFixed(1)}" y="${(y-fs*0.82-2).toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="3.5" fill="#0b3d5c" fill-opacity=".88"/><text x="${x}" y="${y}" fill="${fill}" font-size="${fs}" font-weight="${fw||700}" text-anchor="${anc||'middle'}">${t}</text>`;};
 const WX=window.WX||{},N12KEY=(WX.keys&&WX.keys.n12)||'lpw-n12';
@@ -117,12 +135,13 @@ function paint(){
  painting=true;lastW=frameW;
  const now=window.LPAxis?LPAxis.range().now:Date.now();
  const hr=last.filter(h=>Date.parse(h.endTime||h.startTime)>now).slice(0,N).map(h=>Object.assign({},h,{_s:spd(h.windSpeed)}));
- if(hr.length){const c0=Date.parse(hr[0].startTime),pa=[];for(let k=PAST;k>=1;k--){const t=c0-k*HOUR,f=last.find(h=>Date.parse(h.startTime)===t);pa.push({startTime:new Date(t).toISOString(),temperature:f?f.temperature:(lastG&&ok(lastG[t])?lastG[t]:null),_past:true});}hr.unshift(...pa);}
+ if(hr.length){const c0=Date.parse(hr[0].startTime),pa=[];for(let k=PAST;k>=1;k--){const t=c0-k*HOUR;pa.push({startTime:new Date(t).toISOString(),temperature:pastTemp(t),_past:true});}hr.unshift(...pa);}
  document.querySelectorAll('#n12t button').forEach(b=>b.classList.toggle('on',+b.dataset.n===N));
  const head=$('n12h');if(head)head.textContent=`Next ${N} hours`;
  if(hr.length<PAST+2){el.innerHTML='<div class="nod">Hourly forecast not available</div>';painting=false;return;}
  const fh=hr.filter(h=>!h._past),anyF=fh.some(h=>feelOf(h)!=null);
- el.innerHTML=chart(hr,frameW)+`<div class="lg"><span><i class="tp"></i>Forecast °F</span><span><i class="ob"></i>Observed (station)</span><span><i class="rn"></i>Rain %</span>${fh.some(h=>ok(h.sky))?'<span><i class="cd"></i>Cloud %</span>':''}<span><i class="fz"></i>Freezing</span><span>➤ Wind mph · g = gust</span>${anyF?'<span><i class="fl"></i>Feels like</span>':''}<span><i class="bw"></i>Watch 30+</span><span><i class="ba"></i>Advisory 45+</span><span><i class="bx"></i>Warning 58+</span></div><div class="n12x">${summary(fh)}</div>`;
+ const miss=n12Miss(hr);
+ el.innerHTML=chart(hr,frameW)+`<div class="lg"><span><i class="tp"></i>Forecast °F</span><span><i class="ob"></i>Observed (station)</span><span><i class="rn"></i>Rain %</span>${fh.some(h=>ok(h.sky))?'<span><i class="cd"></i>Cloud %</span>':''}<span><i class="fz"></i>Freezing</span><span>➤ Wind mph · g = gust</span>${anyF?'<span><i class="fl"></i>Feels like</span>':''}<span><i class="bw"></i>Watch 30+</span><span><i class="ba"></i>Advisory 45+</span><span><i class="bx"></i>Warning 58+</span></div>${miss?`<div class="acc">${miss}</div>`:''}<div class="n12x">${summary(fh)}</div>`;
  painting=false;
 }
 window.renderNext12=function(hourly,gridT){if(hourly)last=hourly;if(gridT)lastG=gridT;if(obs===null){obs=[];loadObs();}paint();};
