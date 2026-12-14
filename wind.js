@@ -119,7 +119,12 @@ function readHTML(h){
  const spd=ok(h.s)?Math.round(h.s)+' mph':'—';
  const gst=ok(h.g)?'gust '+Math.round(h.g):'';
  const ch=h.chill==null?'':`chill ${degTxt(h.chill)}`;
- return `<span class="ln"><b>${h.label}</b><span class="k">${kind}</span></span><span class="ln"><span>${spd}</span>${gst?`<span>${gst}</span>`:''}${dirBits(h.d)}${ch?`<span>${ch}</span>`:''}</span>`;
+ let fcst='';
+ if(h.kind==='measured'&&window.LPFcHist){
+  const f=LPFcHist.get(h.t);
+  if(f){const bits=[];if(ok(f.ws))bits.push(Math.round(f.ws)+' mph');if(ok(f.wg))bits.push('g'+Math.round(f.wg));if(bits.length)fcst=`<span>forecast ${bits.join(' ')}</span>`;}
+ }
+ return `<span class="ln"><b>${h.label}</b><span class="k">${kind}</span></span><span class="ln"><span>${spd}</span>${gst?`<span>${gst}</span>`:''}${dirBits(h.d)}${ch?`<span>${ch}</span>`:''}${fcst}</span>`;
 }
 function hideTip(){
  activeKey=null;
@@ -240,7 +245,7 @@ function bindInspect(){
 }
 function ensureChart(){
  if($('winspect'))return;
- $('wchart').innerHTML='<div class="winspect" id="winspect"><div id="wsvg"></div><div class="wcross" id="wcross" hidden></div></div><div class="wread" id="wread" role="status">'+HINT+'</div><div class="lg" id="wlg"></div>';
+ $('wchart').innerHTML='<div class="winspect" id="winspect"><div id="wsvg"></div><div class="wcross" id="wcross" hidden></div></div><div class="wread" id="wread" role="status">'+HINT+'</div><div class="lg" id="wlg"></div><div class="acc" id="wacc"></div>';
  bindInspect();
 }
 // Arrows point downwind. The letter under each arrow is the direction the wind comes from.
@@ -419,6 +424,29 @@ function setMode(m){
 }
 
 let obsPts=null,fcPts=null,obsError='';
+// Past hours come from the on-device forecast log. Live hours fill anything it does not have yet.
+function forecastTrace(rg){
+ const by=new Map();
+ (fcPts||[]).forEach(p=>{if(isFinite(p.t)&&p.t>=rg.now&&p.t<=rg.t1+HOUR)by.set(p.t,{t:p.t,s:p.s,g:p.g});});
+ const past=window.LPFcHist?LPFcHist.between(rg.t0,rg.now):[];
+ past.forEach(h=>{if(h.t>=rg.t0&&h.t<rg.now)by.set(h.t,{t:h.t,s:h.ws??null,g:h.wg??null});});
+ (fcPts||[]).forEach(p=>{if(isFinite(p.t)&&p.t<rg.now&&p.t>=rg.t0&&!by.has(p.t))by.set(p.t,{t:p.t,s:p.s,g:p.g});});
+ return [...by.values()].sort((a,b)=>a.t-b.t);
+}
+function windMiss(rg){
+ const hours=window.LPFcHist?LPFcHist.between(rg.t0,rg.now):[],obs=obsPts||[],sp=[],gu=[];
+ hours.forEach(h=>{
+  const xs=obs.filter(p=>p.t>=h.t&&p.t<h.t+HOUR&&p.t<=rg.now+6e4);
+  if(xs.length<3)return;
+  if(ok(h.ws)){const m=xs.filter(p=>ok(p.s));if(m.length>=3)sp.push(Math.abs(h.ws-m.reduce((a,p)=>a+p.s,0)/m.length));}
+  if(ok(h.wg)){let g=null;xs.forEach(p=>{if(ok(p.g)&&(g==null||p.g>g))g=p.g;});if(g!=null)gu.push(Math.abs(h.wg-g));}
+ });
+ const avg=a=>a.length>=3?Math.round(a.reduce((x,y)=>x+y,0)/a.length):null;
+ const a=avg(sp),b=avg(gu);
+ if(a==null&&b==null)return'';
+ if(a!=null&&b!=null)return`Avg miss ${a} mph · gusts ${b} mph`;
+ return a!=null?`Avg miss ${a} mph`:`Gusts avg miss ${b} mph`;
+}
 function windNotes(){
  const el=$('werr');if(!el)return;const parts=[];
  if(obsError)parts.push(obsError);
@@ -436,7 +464,8 @@ function drawWind(){
  const rg=windRange(),x=t=>xOf(t,rg),yb=H-B;
  const obs=(obsPts||[]).filter(p=>p.t>=rg.t0-HOUR&&p.t<=rg.now+6e4);
  const fc=(fcPts||[]).filter(p=>p.t>=rg.now-HOUR&&p.t<=rg.t1+HOUR);
- const all=obs.concat(fc);
+ const fcDraw=forecastTrace(rg);
+ const all=obs.concat(fcDraw);
  if(!all.some(p=>ok(p.s)||ok(p.g))){clearWind();windNotes();return;}
  const mxv=Math.max(0,...all.map(p=>Math.max(ok(p.s)?p.s:0,ok(p.g)?p.g:0)));
  const mx=Math.max(50,Math.ceil((mxv+4)/10)*10);
@@ -463,11 +492,21 @@ function drawWind(){
  for(let i=1;i<obs.length;i++){const p=obs[i-1],q=obs[i];if(!ok(p.g)||!ok(q.g))continue;
   s+=`<line x1="${xm(p.t).toFixed(1)}" y1="${y(p.g).toFixed(1)}" x2="${xm(q.t).toFixed(1)}" y2="${y(q.g).toFixed(1)}" stroke="${gcol(Math.max(p.g,q.g))}" stroke-width="1.5" stroke-linecap="round"/>`;}
  s+=poly(obs,xm,'s','stroke="#6ee7b7" stroke-width="2.05" stroke-linejoin="round" stroke-linecap="round"');
- // forecast gust as color runs so the dash pattern can show across hours
- let run=[],col=null;const flush=()=>{if(run.length>1)s+=`<polyline points="${run.join(' ')}" fill="none" stroke="${col}" stroke-width="1.55" stroke-opacity=".9" stroke-dasharray="5 3" stroke-linejoin="round" stroke-linecap="round"/>`;run=[];};
- fc.forEach(p=>{if(!ok(p.g)){flush();col=null;return;}const c=gcol(p.g),pt=`${xf(p.t).toFixed(1)},${y(p.g).toFixed(1)}`;
-  if(c!==col){if(run.length){run.push(pt);flush();}col=c;run=[pt];}else run.push(pt);});flush();
- s+=poly(fc,xf,'s','stroke="#6ee7b7" stroke-width="1.8" stroke-opacity=".8" stroke-dasharray="5 3.5" stroke-linejoin="round" stroke-linecap="round"');
+ // Forecast speed and gust, dashed, at the hour they were for — including hours now on the left.
+ function strokes(pts,key,colorOf,attrs){
+  let run=[],col=null,prev=null;
+  const flush=()=>{if(run.length>1)s+=`<polyline points="${run.join(' ')}" fill="none" stroke="${col}" ${attrs}/>`;run=[];};
+  pts.forEach(p=>{
+   if(prev!=null&&p.t-prev>2*HOUR){flush();col=null;}
+   prev=p.t;
+   if(!ok(p[key])){flush();col=null;return;}
+   const c=colorOf?colorOf(p[key]):'#6ee7b7',pt=`${x(p.t).toFixed(1)},${y(p[key]).toFixed(1)}`;
+   if(c!==col){if(run.length){run.push(pt);flush();}col=c;run=[pt];}else run.push(pt);
+  });
+  flush();
+ }
+ strokes(fcDraw,'g',gcol,'stroke-width="1.55" stroke-opacity=".9" stroke-dasharray="5 3" stroke-linejoin="round" stroke-linecap="round"');
+ strokes(fcDraw,'s',null,'stroke-width="1.8" stroke-opacity=".8" stroke-dasharray="5 3.5" stroke-linejoin="round" stroke-linecap="round"');
  const xn=x(rg.now);
  // band labels, then the shared axis, then peak pills on top
  let ly=T+11;
@@ -500,11 +539,12 @@ function drawWind(){
  addPeak(pkObs,'measured',xm,L+2,xn-4);
  addPeak(pkFc,'forecast',xf,xn+4,W-R-2);
  const ribbon=dirRibbon(obs,fc,rg,x);
- const aria=(rg.mode==='2d'?'Wind from 12 hours ago through 36 hours ahead. ':'Wind on a shared clock from 24 hours ago to the end of the forecast. ')+'Solid lines are '+TAG+' measurements left of now; dashed lines are the NWS forecast. Arrows point downwind and the letter under each one is where the wind comes from.'
+ const aria=(rg.mode==='2d'?'Wind from 12 hours ago through 36 hours ahead. ':'Wind on a shared clock from 24 hours ago to the end of the forecast. ')+'Solid lines are '+TAG+' measurements. Dashed lines are the NWS forecast, including earlier hours left of now. Arrows point downwind and the letter under each one is where the wind comes from.'
   +(pkObs?` Measured peak ${Math.round(pkObs.g)} mph.`:'')+(pkFc?` Forecast peak ${Math.round(pkFc.g)} mph.`:'');
  ensureChart();
  $('wsvg').innerHTML=`<svg class="axis" viewBox="0 0 ${W} ${H+(ribbon?DR:0)}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${aria}">${s}${ribbon}</svg>`;
  $('wlg').innerHTML='<span><i class="ws"></i>Speed</span><span><i class="wg"></i>Gust</span><span><i class="fd"></i>Dashed = forecast</span><span><i class="bw"></i>Watch 30+</span><span><i class="ba"></i>Advisory 45+</span><span><i class="bx"></i>Warning 58+</span><span>Arrow points downwind</span>';
+ const wa=$('wacc');if(wa)wa.textContent=windMiss(rg);
  lastRg=rg;rows=buildRows(rg,obs,fc);renderTable(rows);
  if(activeKey!=null){const h=rows.find(r=>r.t+'|'+r.kind===activeKey);if(h)placeHour(h);else hideTip();}
  windNotes();
@@ -516,7 +556,7 @@ async function measured(){
  try{
   const start=new Date(Date.now()-25*HOUR).toISOString().replace('Z','');
   const r=await fetch('https://api.nysmesonet.org/data/dynserv/timeseries2',{method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({dataset:'nysm',variables:['wspd_sonic','wmax_sonic','wdir_sonic','tair'],start,end:'latest',stations:[STN]})});
+   body:JSON.stringify({dataset:'nysm',variables:['wspd_sonic','wmax_sonic','wdir_sonic','tair','precip'],start,end:'latest',stations:[STN]})});
   if(!r.ok)throw new Error('HTTP '+r.status);
   const j=(await r.json()).response,tm=j.coords.time.data,dv=j.data_vars;
   const get=(k,i)=>{const v=dv[k]?.data?.[0]?.[i];if(v==null)return null;const sc=dv[k].attrs?.scale_factor??1;return v*sc;};
@@ -525,6 +565,7 @@ async function measured(){
    return {t:stamp(t),s:sp==null?null:MS(sp),g:g==null?null:MS(g),d,tf:c==null?null:c*9/5+32};});
   // same 2 m tair series the Next 12 chart already uses, over the 24 h this request covers
   window.LPTempObs=tm.map((t,i)=>{const c=get('tair',i);return {t:stamp(t),v:c==null?null:c*9/5+32};}).filter(o=>ok(o.v));
+  window.LPPrecipObs=tm.map((t,i)=>({t:stamp(t),v:get('precip',i)})).filter(o=>ok(o.v));
   obsError='';
  }catch(e){obsError='Measured wind unavailable ('+e.message+')';}
  syncNow();drawWind();window.redrawForecastChart&&window.redrawForecastChart();
