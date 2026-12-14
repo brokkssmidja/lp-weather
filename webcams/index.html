@@ -1,0 +1,181 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b3d5c"><meta name="color-scheme" content="dark"><title>Webcams</title>
+<link rel="icon" href="../icon-192.png"><link rel="apple-touch-icon" href="../icon-192.png">
+<style>
+:root{color-scheme:dark}
+body{margin:0;font-family:system-ui,sans-serif;background:#0b3d5c;color:#fff;text-align:center}
+body.lock{overflow:hidden}
+main{max-width:480px;margin:auto;padding:16px}
+h1{font-size:1.1rem;font-weight:500;opacity:.85;margin:8px 0}
+h2{font-size:1rem;font-weight:600;margin:20px 0 8px;text-align:left;opacity:.9}
+a{color:#9fd3ff}
+.nav{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:0 2px;margin:0 0 6px}.nav i{font-style:normal;opacity:.45;font-size:.8rem}.nv{display:inline-flex;align-items:center;min-height:40px;padding:0 10px;border-radius:20px;font-size:.84rem;font-weight:500;color:#cfe3f2;text-decoration:none;white-space:nowrap}a.nv:hover,a.nv:focus-visible{background:#ffffff1a;color:#fff}.nv.on{background:#ffffff26;color:#fff;font-weight:700;cursor:default}
+@media(max-width:520px){.nv{padding:0 6px;font-size:.76rem}.nav i{font-size:.68rem}}
+.cams{display:flex;flex-direction:column;gap:10px}
+.cam{background:#ffffff1a;border-radius:12px;overflow:hidden;text-align:left}
+a.cam{display:block;color:#fff;text-decoration:none}
+a.cam:focus-visible{outline:2px solid #9fd3ff;outline-offset:2px}
+.hd{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.cam h3{margin:0;padding:10px 12px;font-size:.95rem;font-weight:600;line-height:1.2}
+.sub{margin:0;padding:0 12px 8px;font-size:.75rem;opacity:.75;text-align:left}
+.titles h3{padding-bottom:2px}
+.stage{position:relative;background:#041e2e;min-height:120px}
+.stage.yt{aspect-ratio:16/9;min-height:0}
+.stage.yt iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.hdrelay-player{width:100%}
+.shot{display:block;background:#041e2e;min-height:88px}
+.shot img{display:block;width:100%;height:auto}
+.shot.empty{display:flex;align-items:center;justify-content:center;min-height:120px;color:#9fd3ff;font-size:.95rem}
+button.fs{margin:0 8px 0 0;padding:8px 12px;min-height:40px;border:0;border-radius:16px;background:#fff;color:#0b3d5c;font:600 .75rem system-ui,sans-serif;flex:none}
+button.fs:focus-visible{outline:2px solid #9fd3ff;outline-offset:2px}
+.cam.open{position:fixed;inset:0;z-index:40;max-width:none;border-radius:0;margin:0;background:#0b3d5c;display:flex;flex-direction:column;overflow:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.cam.open .stage{flex:1;min-height:0;display:flex;flex-direction:column}
+.cam.open .stage.yt{aspect-ratio:auto}
+.cam.open .stage.yt iframe,.cam.open .hdrelay-player{flex:1;width:100%;height:100%;min-height:0}
+</style></head><body><main>
+<nav class="nav" aria-label="Sites"><a class="nv" href="../">Lake Placid</a><i aria-hidden="true">·</i><a class="nv" href="../../gabriels-weather/">Gabriels</a><i aria-hidden="true">·</i><a class="nv" href="../../whiteface-weather/">Whiteface</a><i aria-hidden="true">·</i><a class="nv" href="../nyc/">NYC</a><i aria-hidden="true">·</i><span class="nv on" aria-current="page">Webcams</span></nav>
+<h1>Webcams</h1>
+<h2>Whiteface</h2>
+<div class="cams">
+<article class="cam" data-href="https://whiteface.com/mountain/webcams/" data-camera="69ab45fe431a90730f050ddb" data-pos="default" data-name="Summit">
+<div class="hd"><h3>Summit</h3><button type="button" class="fs" aria-expanded="false" aria-label="Full screen Summit">Full screen</button></div>
+<div class="stage"><div class="hdrelay-player" data-id="69ab464e431a90730f050ddd"></div></div>
+</article>
+<a class="cam" href="https://whiteface.com/mountain/webcams/" target="_blank" rel="noopener"><h3>Summit panorama</h3><span class="shot"><img alt="Summit panorama" data-camera="69ab45fe431a90730f050ddb" data-pos="panorama"></span></a>
+<article class="cam" data-href="https://whiteface.com/mountain/webcams/" data-camera="56ce853a-23fc-48cc-af9b-13907ef75b9a" data-pos="default" data-name="Legacy Lodge">
+<div class="hd"><h3>Legacy Lodge</h3><button type="button" class="fs" aria-expanded="false" aria-label="Full screen Legacy Lodge">Full screen</button></div>
+<div class="stage"><div class="hdrelay-player" data-id="b2546c14-cda2-4ff6-a2a0-7fad9ca82cc7"></div></div>
+</article>
+<a class="cam" href="https://whiteface.com/mountain/webcams/" target="_blank" rel="noopener"><h3>Legacy Lodge panorama</h3><span class="shot"><img alt="Legacy Lodge panorama" data-camera="56ce853a-23fc-48cc-af9b-13907ef75b9a" data-pos="panorama"></span></a>
+<article class="cam" data-href="https://whiteface.com/mountain/webcams/" data-camera="6467e4a44bca054a8e3c2f0b" data-pos="default" data-name="Bear Den">
+<div class="hd"><h3>Bear Den</h3><button type="button" class="fs" aria-expanded="false" aria-label="Full screen Bear Den">Full screen</button></div>
+<div class="stage"><div class="hdrelay-player" data-id="6467e7408d235844c743e393"></div></div>
+</article>
+<a class="cam" href="https://whiteface.com/mountain/webcams/" target="_blank" rel="noopener"><h3>Bear Den panorama</h3><span class="shot"><img alt="Bear Den panorama" data-camera="6467e4a44bca054a8e3c2f0b" data-pos="panorama"></span></a>
+<article class="cam">
+<div class="hd"><div class="titles"><h3>Summit Observatory</h3><p class="sub">UAlbany ASRC</p></div><button type="button" class="fs" aria-expanded="false" aria-label="Full screen Summit Observatory">Full screen</button></div>
+<div class="stage yt"><iframe title="Summit Observatory, UAlbany ASRC" src="https://www.youtube.com/embed/JJ_i7HDqf9Y?playsinline=1" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" loading="lazy"></iframe></div>
+</article>
+</div>
+<h2>Mt Van Hoevenberg</h2>
+<div class="cams">
+<article class="cam" data-href="https://mtvanhoevenberg.com/webcam/" data-camera="62bf66689c18934d009615c6" data-pos="default" data-name="Stadium">
+<div class="hd"><h3>Stadium</h3><button type="button" class="fs" aria-expanded="false" aria-label="Full screen Stadium">Full screen</button></div>
+<div class="stage"><div class="hdrelay-player" data-id="62bf6eaa9c18934d009615c7"></div></div>
+</article>
+</div>
+</main>
+<script src="https://manage.hdrelay.com/js/hdrelay.js"></script>
+<script>
+(function(){
+  const API='https://img.hdrelay.com/api/frames/next';
+  async function frameURL(camera,position){
+    const q='camera='+encodeURIComponent(camera)+'&position='+encodeURIComponent(position)+'&time=last()&n=1&interval=0';
+    const res=await fetch(API+'?'+q);
+    if(!res.ok) throw new Error('frame');
+    const ts=(await res.json())[0];
+    if(!ts) throw new Error('frame');
+    return 'https://img.hdrelay.com/frames/'+camera+'/'+position+'/'+ts+'/:\/rs=w:1600';
+  }
+  function markEmpty(img){
+    const shot=img.closest('.shot')||img.parentElement;
+    shot.classList.add('empty');
+    img.hidden=true;
+    if(!shot.querySelector('span.open')){
+      const s=document.createElement('span');
+      s.className='open';
+      s.textContent='Open';
+      shot.appendChild(s);
+    }
+  }
+  async function fill(img){
+    const camera=img.dataset.camera, pos=img.dataset.pos||'panorama';
+    try{
+      img.src=await frameURL(camera,pos);
+      img.hidden=false;
+      const shot=img.closest('.shot');
+      if(shot){shot.classList.remove('empty');const o=shot.querySelector('span.open');if(o)o.remove();}
+    }catch(e){
+      if(pos!=='default'){
+        try{img.src=await frameURL(camera,'default');img.hidden=false;return;}catch(err){}
+      }
+      if(!img.getAttribute('src')) markEmpty(img);
+    }
+    img.onerror=function(){img.onerror=null;markEmpty(img);};
+  }
+  function fillAll(){document.querySelectorAll('img[data-camera]').forEach(fill);}
+  fillAll();
+  setInterval(fillAll,120000);
+  document.addEventListener('visibilitychange',function(){if(!document.hidden)fillAll();});
+
+  function setOpen(cam,on){
+    cam.classList.toggle('open',on);
+    document.body.classList.toggle('lock',!!document.querySelector('.cam.open'));
+    const b=cam.querySelector('.fs');
+    if(!b)return;
+    b.setAttribute('aria-expanded',on?'true':'false');
+    const name=(b.getAttribute('aria-label')||'').replace(/^(Full screen|Close) /,'');
+    b.textContent=on?'Close':'Full screen';
+    b.setAttribute('aria-label',(on?'Close ':'Full screen ')+name);
+  }
+  document.querySelectorAll('.fs').forEach(function(b){
+    b.addEventListener('click',async function(){
+      const cam=b.closest('.cam');
+      if(cam.classList.contains('open')){
+        setOpen(cam,false);
+        if(document.fullscreenElement) document.exitFullscreen().catch(function(){});
+        return;
+      }
+      setOpen(cam,true);
+      try{ if(cam.requestFullscreen) await cam.requestFullscreen(); }catch(e){}
+    });
+  });
+  document.addEventListener('fullscreenchange',function(){
+    if(document.fullscreenElement) return;
+    document.querySelectorAll('.cam.open').forEach(function(c){setOpen(c,false);});
+  });
+  document.addEventListener('keydown',function(e){
+    if(e.key!=='Escape') return;
+    document.querySelectorAll('.cam.open').forEach(function(c){setOpen(c,false);});
+  });
+
+  function stillInstead(el){
+    const cam=el.closest('.cam');
+    if(!cam||cam.dataset.fell) return;
+    cam.dataset.fell='1';
+    const a=document.createElement('a');
+    a.className='cam';
+    a.href=cam.dataset.href;
+    a.target='_blank';
+    a.rel='noopener';
+    const h=document.createElement('h3');
+    h.textContent=cam.dataset.name||'';
+    const shot=document.createElement('span');
+    shot.className='shot';
+    const img=document.createElement('img');
+    img.alt=cam.dataset.name||'';
+    img.dataset.camera=cam.dataset.camera||'';
+    img.dataset.pos=cam.dataset.pos||'default';
+    shot.appendChild(img);
+    a.appendChild(h);
+    a.appendChild(shot);
+    cam.replaceWith(a);
+    fill(img);
+  }
+  document.querySelectorAll('.hdrelay-player').forEach(function(el){
+    fetch('https://manage.hdrelay.com/player/'+el.dataset.id).then(function(r){
+      return r.json().then(function(j){return {ok:r.ok,j:j};});
+    }).then(function(x){
+      if(!x.ok||!x.j||x.j.error||!x.j._script) stillInstead(el);
+    }).catch(function(){});
+  });
+  setTimeout(function(){
+    document.querySelectorAll('.hdrelay-player').forEach(function(el){
+      if(el.childElementCount||el.shadowRoot) return;
+      stillInstead(el);
+    });
+  },12000);
+})();
+</script>
+</body></html>
