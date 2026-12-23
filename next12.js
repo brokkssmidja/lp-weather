@@ -144,7 +144,7 @@ function paint(){
  el.innerHTML=chart(hr,frameW)+`<div class="lg"><span><i class="tp"></i>Forecast °F</span><span><i class="ob"></i>Observed (station)</span><span><i class="rn"></i>Rain %</span>${fh.some(h=>ok(h.sky))?'<span><i class="cd"></i>Cloud %</span>':''}<span><i class="fz"></i>Freezing</span><span>➤ Wind mph · g = gust</span>${anyF?'<span><i class="fl"></i>Feels like</span>':''}<span><i class="bw"></i>Watch 30+</span><span><i class="ba"></i>Advisory 45+</span><span><i class="bx"></i>Warning 58+</span></div>${miss?`<div class="acc">${miss}</div>`:''}<div class="n12x">${summary(fh)}</div>`;
  painting=false;
 }
-window.renderNext12=function(hourly,gridT){if(hourly)last=hourly;if(gridT)lastG=gridT;if(obs===null){obs=[];loadObs();}paint();};
+window.renderNext12=function(hourly,gridT){if(hourly)last=hourly;if(gridT)lastG=gridT;if(obs===null){obs=[];loadObs();}paint();window.renderN12Amt&&renderN12Amt(window.LPForecast,N);};
 document.addEventListener('click',e=>{const b=e.target.closest('#n12t button');if(!b)return;N=+b.dataset.n;localStorage.setItem(N12KEY,N);renderNext12();});
 const n12el=$('n12');
 if(n12el&&window.ResizeObserver)new ResizeObserver(()=>{if(painting)return;const w=n12el.clientWidth;if(w>40&&Math.abs(w-lastW)>1)renderNext12();}).observe(n12el);

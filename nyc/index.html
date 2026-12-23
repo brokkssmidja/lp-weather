@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b3d5c"><meta name="color-scheme" content="dark"><title>NYC Weather</title>
-<script>window.WX={stid:'MANH',station:'manh',lat:40.7829,lon:-73.9654,place:'Manhattan',tag:'MANH',sw:'sw.js',keys:{fc:'nycw-fc1',span:'nycw-span',wspan:'nycw-wspan',n12:'nycw-n12',rose:'nycw-rose1',roseSpan:'nycw-rose-span',hist:'nycw-fhist1'}};</script>
+<script>window.WX={stid:'MANH',station:'manh',lat:40.7829,lon:-73.9654,place:'Manhattan',tag:'MANH',sw:'sw.js',keys:{fc:'nycw-fc2',span:'nycw-span',wspan:'nycw-wspan',n12:'nycw-n12',rose:'nycw-rose1',roseSpan:'nycw-rose-span',hist:'nycw-fhist1'}};</script>
 <link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
 <style>
 :root{color-scheme:dark}svg text{text-rendering:geometricPrecision}
@@ -17,7 +17,12 @@ h2{font-size:1rem;font-weight:600;margin:20px 0 8px;text-align:left;opacity:.9}
 .day{background:#ffffff1a;border-radius:12px;padding:8px 6px;font-size:.8rem}
 .day .dn{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px}.day .pt{background:#ffffff0d;border-radius:8px;padding:6px 4px}.day .pl{font-size:.72rem;opacity:.75}
 .day .n{font-weight:600;font-size:.9rem}.day .i{font-size:2.2rem;margin:4px 0}
-.day .hl{font-size:1.05rem}.day .hl.lo{opacity:.7}.day .pp{color:#9fd3ff}.day .t{opacity:.85;margin-top:4px;line-height:1.25}
+.day .hl{font-size:1.05rem}.day .hl.lo{opacity:.7}.day .pp{color:#9fd3ff}.day .amtrow{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 6px;margin-top:2px}.day .amt{color:#9fd3ff;font-size:.78rem;font-weight:600}.day .amt.snow{color:#d7ecff}.day .amt.ice{color:#c9e7ff}.day .t{opacity:.85;margin-top:4px;line-height:1.25}
+.n12amt{font-size:.82rem;font-weight:600;color:#9fd3ff;text-align:left;margin:-2px 2px 8px}.n12amt[hidden]{display:none}
+.wxalerts{display:flex;flex-direction:column;gap:6px;margin:0 0 8px;text-align:left}.wxalerts[hidden]{display:none}
+.wxal{border-radius:10px;border:1px solid;overflow:hidden}.wxal summary{cursor:pointer;list-style:none;padding:7px 10px;font-size:.82rem;font-weight:650;line-height:1.3}.wxal summary::-webkit-details-marker{display:none}
+.wxal.warn{background:#ff5a5a24;border-color:#ff6b6b;color:#ffc1c1}.wxal.watch{background:#ffd16624;border-color:#ffd16699;color:#ffd166}.wxal.adv{background:#8fb4d424;border-color:#8fb4d4;color:#d5e6f4}
+.wxal-body{padding:0 10px 8px;font-size:.76rem;line-height:1.35;font-weight:400;color:#f4f8ff}.wxal-body p{margin:0 0 6px}.wxal-body .hd{font-weight:600}.wxal-body .ins{opacity:.9}.wxal-body .lnk{margin:0}
 .chart{margin:8px 0}.c.chart{overflow:hidden}svg.axis{width:100%;max-width:100%;display:block;overflow:hidden}
 .hframe{position:relative;width:100%}.hfut{position:absolute;z-index:1;top:0;bottom:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
 .hfut::-webkit-scrollbar{display:none;height:0}.hfg{position:absolute;z-index:2;left:0;top:0;width:100%;height:100%;pointer-events:none}
@@ -75,8 +80,10 @@ button.whourtg[aria-expanded="true"] .chev{transform:rotate(225deg) translateY(-
 <nav class="nav" aria-label="Sites"><a class="nv" href="../">Lake Placid</a><i aria-hidden="true">·</i><a class="nv" href="../../gabriels-weather/">Gabriels</a><i aria-hidden="true">·</i><a class="nv" href="../../whiteface-weather/">Whiteface</a><i aria-hidden="true">·</i><span class="nv on" aria-current="page">NYC</span><i aria-hidden="true">·</i><a class="nv" href="../webcams/">Webcams</a></nav>
 <h1>Manhattan · NYS Mesonet</h1>
 <div id="temp">--°</div><div id="tempc">--°C</div><div id="feels">&nbsp;</div><div id="wbadge" hidden></div>
+<div id="wxalerts" class="wxalerts" hidden></div>
 <div id="wsum" class="wsum" hidden></div>
 <div class="n12hd"><h2><span id="n12h">Next 12 hours</span> · NWS</h2><div id="n12t" class="tg"><button data-n="6">6h</button><button data-n="12" class="on">12h</button></div></div>
+<div id="n12amt" class="n12amt" hidden></div>
 <div class="c chart"><b>Hourly · forecast vs observed temp, rain, cloud cover &amp; wind</b><div id="n12"><div class="nod">Loading…</div></div></div>
 <div id="outlook"><div class="n12hd"><h2>Temp, rain &amp; cloud</h2><div id="spant" class="tg" role="group" aria-label="Chart time span"><button type="button" data-span="48h" aria-pressed="false">48 h</button><button type="button" data-span="week" class="on" aria-pressed="true">8 day</button></div></div>
 <p id="scalenote" class="scalenote">Same clock on both graphs. Shaded 24 h is stretched about 3×; the dashed line is now.</p>
@@ -107,4 +114,4 @@ button.whourtg[aria-expanded="true"] .chev{transform:rotate(225deg) translateY(-
 <button id="refresh">↻ Refresh</button>
 <div id="time"></div><div id="err"></div>
 <p><a href="https://www.nysmesonet.org/weather/local#network=nysm&stid=manh" target="_blank" rel="noopener">Full Mesonet page →</a></p>
-</main><script src="../app.js?v=30"></script><script src="../wind.js?v=30"></script><script src="../rose.js?v=30"></script><script src="../next12.js?v=30"></script><script src="../summary.js?v=30"></script><script src="../forecast.js?v=30"></script></body></html>
+</main><script src="../app.js?v=31"></script><script src="../wind.js?v=31"></script><script src="../rose.js?v=31"></script><script src="../next12.js?v=31"></script><script src="../summary.js?v=31"></script><script src="../forecast.js?v=31"></script></body></html>
