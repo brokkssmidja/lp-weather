@@ -67,6 +67,41 @@ function coldChill(hourly,now){
   if(!best||v<best.v)best={v,t};
  });
  return best&&best.v<=10?best:null;}
+function overlapMm(blocks,t0,t1){
+ let mm=0;(blocks||[]).forEach(b=>{
+  if(!b||b.mm==null||!isFinite(+b.mm))return;
+  const span=b.ms||((b.hrs||0)*H);if(!(span>0))return;
+  const a=b.t,e=b.t+span,s=Math.max(a,t0),n=Math.min(e,t1);
+  if(n>s)mm+=(+b.mm)*((n-s)/span);
+ });
+ return mm;
+}
+function fmtRain(inches){if(inches<0.1)return'<0.1"';return inches>=1?inches.toFixed(1)+'"':inches.toFixed(2)+'"';}
+function fmtSnow(inches){return (Math.round(inches*10)/10).toFixed(1)+'"';}
+function perLab(p){const n=String(p.name||'');
+ if(/^(today|tonight|overnight)$/i.test(n))return n.toLowerCase();
+ if(/christmas/i.test(n))return p.isDaytime?'Christmas':'Christmas night';
+ return new Date(p.startTime).toLocaleString('en-US',{timeZone:TZ,weekday:'short'})+(p.isDaytime?'':' night');}
+function spanOf(fc,now,end,kind){
+ const hit=(fc.daily||[]).filter(p=>{
+  const a=Math.max(Date.parse(p.startTime),now),b=Math.min(Date.parse(p.endTime),end);
+  if(!(b>a))return false;
+  const inches=overlapMm(kind==='snow'?fc.snow:fc.qpf,a,b)/25.4;
+  return kind==='snow'?inches>=0.1:inches>=0.05;
+ });
+ if(!hit.length)return'';
+ const a=perLab(hit[0]),b=perLab(hit[hit.length-1]);
+ return a===b?a:a+'–'+b;
+}
+function amtNote(fc,now){
+ if(!fc)return'';
+ const rainEnd=now+48*H,snowEnd=now+72*H;
+ const rain=overlapMm(fc.qpf,now,rainEnd)/25.4,snow=overlapMm(fc.snow,now,snowEnd)/25.4;
+ const bits=[];
+ if(rain>=0.1){const w=spanOf(fc,now,rainEnd,'rain');bits.push(fmtRain(rain)+' rain expected'+(w?' '+w:''));}
+ if(snow>=0.5){const w=spanOf(fc,now,snowEnd,'snow');bits.push(fmtSnow(snow)+' snow'+(w?' '+w:''));}
+ return bits.length?bits.join(', then ')+'.':'';
+}
 function summarize(fc,now){
  now=now??Date.now();const end=now+36*H;
  if(!fc||!Array.isArray(fc.hourly)||!Array.isArray(fc.daily)||!fc.hourly.length)return null;
@@ -84,6 +119,7 @@ function summarize(fc,now){
  const r=li>=0?A[li].risk:null;
  const chill=coldChill(fc.hourly,now);
  if(chill){const n=chill.v<0?'−'+Math.abs(chill.v):String(chill.v);s+=' Wind chill '+n+'°F around '+hm(chill.t)+'.';}
+ const amt=amtNote(fc,now);if(amt)s+=' '+amt.charAt(0).toUpperCase()+amt.slice(1);
  return{text:s,accent:r?r.c:null,kind:r?r.kind:null};}
 root.wxSummarize=summarize;
 if(typeof document!=='undefined'){let last=null;
