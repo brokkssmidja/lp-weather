@@ -314,7 +314,76 @@ function chartMiss(){
  if(rain.length){const e=rain.reduce((a,b)=>a+b,0)/rain.length;parts.push('rain ±'+(e>=1?e.toFixed(1):e.toFixed(2))+' in');}
  return parts.join(' · ');
 }
-function drawChart(fc){const el=$('chart');if(!el||!fc)return;const hint=chartMiss();el.innerHTML=chart(fc.hourly)+legend(fc)+(hint?`<div class="acc">${hint}</div>`:'');}
+function hourLabel(t){return new Date(t).toLocaleString('en-US',{timeZone:TZ,weekday:'short',hour:'numeric'});}
+function hourEnd(hs){return hs+36e5;}
+function measuredTemp(hs){
+ const he=hourEnd(hs),xs=(window.LPTempObs||[]).filter(o=>o&&o.t>=hs&&o.t<he&&o.v!=null&&isFinite(o.v));
+ if(!xs.length)return null;
+ return xs.reduce((a,o)=>a+o.v,0)/xs.length;
+}
+function forecastHour(hs){
+ const hr=(lastFc&&lastFc.hourly)||[];
+ let best=null,bd=1e15;
+ hr.forEach(h=>{
+  const t=Date.parse(h.startTime);if(!isFinite(t))return;
+  const d=Math.abs(t-hs);if(d<bd){bd=d;best=h;}
+ });
+ return bd<=20*60*1000?best:null;
+}
+function hourAmtTxt(hs){
+ if(!lastFc)return'';
+ const t0=hs,t1=hourEnd(hs);
+ const rain=inOf(overlapMm(lastFc.qpf,t0,t1)),snow=inOf(overlapMm(lastFc.snow,t0,t1)),ice=inOf(overlapMm(lastFc.ice,t0,t1));
+ const bits=[];
+ if(snow>=0.1)bits.push(fmtSnow(snow)+' snow');
+ else if(rain>=0.01)bits.push(fmtRain(rain));
+ if(ice>0.01)bits.push((ice<0.1?'<0.1"':ice.toFixed(2)+'"')+' ice');
+ return bits.join(' ');
+}
+function tempReadHTML(hour){
+ const kind=hour.kind==='measured'?'measured':'forecast';
+ const label=hourLabel(hour.t);
+ if(kind==='measured'){
+  const tf=measuredTemp(hour.t);
+  const deg=tf==null?'—':Math.round(tf)+'°';
+  return `<span class="ln"><b>${label}</b><span class="k">${kind}</span></span><span class="ln"><span>${deg}</span></span>`;
+ }
+ const h=forecastHour(hour.t);
+ const tf=h&&h.temperature!=null&&isFinite(h.temperature)?Math.round(h.temperature)+'°':'—';
+ const rain=h?(h.probabilityOfPrecipitation?.value||0):null;
+ const cloud=h&&h.sky!=null&&isFinite(h.sky)?Math.round(h.sky):null;
+ const amt=hourAmtTxt(hour.t);
+ const bits=[`<span>${tf}</span>`];
+ if(rain!=null)bits.push(`<span>${rain}% rain</span>`);
+ if(cloud!=null)bits.push(`<span>${cloud}% cloud</span>`);
+ if(amt)bits.push(`<span>${amt}</span>`);
+ return `<span class="ln"><b>${label}</b><span class="k">${kind}</span></span><span class="ln">${bits.join('')}</span>`;
+}
+function ensureTempChart(){
+ if($('tinspect'))return;
+ const hint=(window.LPScrub&&LPScrub.HINT)||'Drag sideways or hover for an hour.';
+ $('chart').innerHTML='<div class="winspect" id="tinspect"><div id="tsvg"></div><div class="wcross" id="tcross" hidden></div></div><div class="wread" id="tread" role="status">'+hint+'</div><div id="tlg"></div><div class="acc" id="tacc"></div>';
+ if(window.LPScrub){
+  LPScrub.register('temp',{
+   svg(){return $('tsvg')&&$('tsvg').querySelector('svg');},
+   box(){return $('tinspect');},
+   cross(){return $('tcross');},
+   read(){return $('tread');},
+   html:tempReadHTML
+  });
+  LPScrub.bind($('tinspect'));
+ }
+}
+function drawChart(fc){
+ const el=$('chart');if(!el||!fc)return;
+ const html=chart(fc.hourly),hint=chartMiss();
+ if(!html||html.indexOf('<svg')<0){el.innerHTML=html||'<div class="nod">No temperature data</div>';return;}
+ ensureTempChart();
+ $('tsvg').innerHTML=html;
+ $('tlg').innerHTML=legend(fc);
+ const acc=$('tacc');if(acc)acc.textContent=hint||'';
+ if(window.LPScrub)LPScrub.restore();
+}
 window.redrawForecastChart=function(){if(lastFc)drawChart(lastFc);};
 function render(fc,stale){lastFc=fc;window.LPForecast=fc;try{window.renderSummary&&renderSummary(fc);}catch(e){}
  window.renderNext12&&renderNext12(fc.hourly,fc.gridT);

@@ -118,7 +118,7 @@ function arrowSvg(deg){
 }
 function dirBits(deg){return ok(deg)?`<span class="dirbit">${arrowSvg(deg)}<span>${fromName(deg)}</span></span>`:'';}
 const HINT='Drag sideways or hover for an hour.';
-let lastRg=null,rows=[],activeKey=null,docBound=false;
+let lastRg=null,rows=[];
 function readHTML(h){
  const kind=h.kind==='measured'?'measured':'forecast';
  const spd=ok(h.s)?Math.round(h.s)+' mph':'—';
@@ -131,56 +131,11 @@ function readHTML(h){
  }
  return `<span class="ln"><b>${h.label}</b><span class="k">${kind}</span></span><span class="ln"><span>${spd}</span>${gst?`<span>${gst}</span>`:''}${dirBits(h.d)}${ch?`<span>${ch}</span>`:''}${fcst}</span>`;
 }
-function hideTip(){
- activeKey=null;
- const c=$('wcross'),r=$('wread');
- if(c)c.hidden=true;
- if(r){r.classList.remove('on');r.textContent=HINT;}
-}
 function linearMode(rg){return rg.mode==='48h';}
-function tAt(px,rg){
- const plot=W-L-R;let u=(px-L)/plot;u=Math.min(1,Math.max(0,u));
- if(linearMode(rg))return rg.t0+u*(rg.t1-rg.t0);
- if(u<=PAST)return rg.t0+(u/PAST)*(rg.now-rg.t0);
- return rg.now+((u-PAST)/(1-PAST))*(rg.t1-rg.now);
-}
-// Left of now snaps among measured hours; on and right of now, among forecast hours.
-function nearestRow(px,rg){
- if(!rows.length)return null;
- const t=tAt(px,rg);
- const want=t<rg.now?'measured':'forecast';
- let pool=rows.filter(h=>h.kind===want);
- if(!pool.length)pool=rows;
- let best=pool[0],bd=Math.abs(pool[0].t+HOUR/2-t);
- for(let i=1;i<pool.length;i++){const d=Math.abs(pool[i].t+HOUR/2-t);if(d<bd){bd=d;best=pool[i];}}
- return best;
-}
-function placeHour(h){
- if(!h||!lastRg)return;
- const svg=$('wsvg')&&$('wsvg').querySelector('svg');
- const box=$('winspect'),cross=$('wcross'),read=$('wread');
- if(!svg||!box||!cross||!read)return;
- const sr=svg.getBoundingClientRect();
- if(sr.width<20)return;
- activeKey=h.t+'|'+h.kind;
- const br=box.getBoundingClientRect();
- let xx=xOf(h.t+HOUR/2,lastRg),xn=xOf(lastRg.now,lastRg);
- if(h.kind==='measured')xx=Math.min(xx,xn);else xx=Math.max(xx,xn);
- cross.hidden=false;
- cross.style.left=((xx/W)*sr.width+(sr.left-br.left)).toFixed(1)+'px';
- read.classList.add('on');
- read.innerHTML=readHTML(h);
-}
-function showAt(e){
- if(!lastRg)return;
- const svg=$('wsvg')&&$('wsvg').querySelector('svg');
- if(!svg)return;
- const sr=svg.getBoundingClientRect();
- if(sr.width<20)return;
- let px=(e.clientX-sr.left)/sr.width*W;
- px=Math.max(L,Math.min(W-R,px));
- const h=nearestRow(px,lastRg);
- if(h)placeHour(h);
+function windReadHTML(hour){
+ const h=rows.find(r=>r.t===hour.t&&r.kind===hour.kind)||rows.find(r=>r.t===hour.t);
+ if(h)return readHTML(h);
+ return `<span class="ln"><b>${hourLabel(hour.t)}</b><span class="k">${hour.kind}</span></span>`;
 }
 function renderTable(list){
  const body=$('whourb');if(!body)return;
@@ -192,66 +147,38 @@ function renderTable(list){
   return `<tr class="${cls}"><td>${h.label}${h.now?' <b class="nowtag">now</b>':''}</td><td>${n(h.s)}</td><td>${n(h.g)}</td><td>${dir}</td><td>${ch}</td></tr>`;
  }).join('');
 }
-function bindInspect(){
- const box=$('winspect');if(!box||box.dataset.on)return;
- box.dataset.on='1';
- let st=null;
- const mouse=e=>e.pointerType==='mouse';
- let ptr='mouse';
- box.addEventListener('pointerdown',e=>{
-  ptr=e.pointerType||'mouse';
-  if(mouse(e)){if(e.button!==0)return;showAt(e);return;}
-  st={id:e.pointerId,x:e.clientX,y:e.clientY,lock:null};
- });
- box.addEventListener('pointermove',e=>{
-  ptr=e.pointerType||ptr;
-  if(mouse(e)){showAt(e);return;}
-  if(!st||e.pointerId!==st.id)return;
-  const dx=e.clientX-st.x,dy=e.clientY-st.y;
-  if(!st.lock){
-   if(dx*dx+dy*dy<64)return;
-   st.lock=Math.abs(dx)>Math.abs(dy)?'x':'y';
-   if(st.lock==='x'){try{box.setPointerCapture(e.pointerId);}catch(err){}}
-  }
-  if(st.lock==='x')showAt(e);
- });
- box.addEventListener('pointerup',e=>{
-  if(mouse(e))return;
-  if(st&&e.pointerId===st.id){
-   const dx=e.clientX-st.x,dy=e.clientY-st.y,tap=dx*dx+dy*dy<64;
-   // A vertical swipe can end without move events. Only a tap or a sideways drag inspects.
-   if(st.lock==='x'||(st.lock==null&&tap))showAt(e);
-  }
-  st=null;
- });
- box.addEventListener('pointercancel',e=>{if(st&&e.pointerId===st.id)st=null;});
- box.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse'&&ptr==='mouse')hideTip();});
- if(!docBound){
-  docBound=true;
-  document.addEventListener('pointerdown',e=>{
-   const b=$('winspect'),r=$('wread');
-   if((b&&b.contains(e.target))||(r&&r.contains(e.target)))return;
-   hideTip();
+let hourTableBound=false;
+function bindHourTable(){
+ if(hourTableBound)return;
+ hourTableBound=true;
+ document.addEventListener('click',e=>{
+  const b=e.target.closest&&e.target.closest('#whourtg');if(!b)return;
+  const open=b.getAttribute('aria-expanded')!=='true';
+  b.setAttribute('aria-expanded',open?'true':'false');
+  const panel=$('whour');if(!panel)return;
+  panel.hidden=!open;
+  if(!open)return;
+  requestAnimationFrame(()=>{
+   const row=panel.querySelector('tr.now');if(!row)return;
+   const pr=panel.getBoundingClientRect(),rr=row.getBoundingClientRect();
+   panel.scrollTop+=(rr.top-pr.top)-(panel.clientHeight-rr.height)/2;
   });
-  document.addEventListener('click',e=>{
-   const b=e.target.closest&&e.target.closest('#whourtg');if(!b)return;
-   const open=b.getAttribute('aria-expanded')!=='true';
-   b.setAttribute('aria-expanded',open?'true':'false');
-   const panel=$('whour');if(!panel)return;
-   panel.hidden=!open;
-   if(!open)return;
-   requestAnimationFrame(()=>{
-    const row=panel.querySelector('tr.now');if(!row)return;
-    const pr=panel.getBoundingClientRect(),rr=row.getBoundingClientRect();
-    panel.scrollTop+=(rr.top-pr.top)-(panel.clientHeight-rr.height)/2;
-   });
-  });
- }
+ });
 }
 function ensureChart(){
  if($('winspect'))return;
  $('wchart').innerHTML='<div class="winspect" id="winspect"><div id="wsvg"></div><div class="wcross" id="wcross" hidden></div></div><div class="wread" id="wread" role="status">'+HINT+'</div><div class="lg" id="wlg"></div><div class="acc" id="wacc"></div>';
- bindInspect();
+ bindHourTable();
+ if(window.LPScrub){
+  LPScrub.register('wind',{
+   svg(){return $('wsvg')&&$('wsvg').querySelector('svg');},
+   box(){return $('winspect');},
+   cross(){return $('wcross');},
+   read(){return $('wread');},
+   html:windReadHTML
+  });
+  LPScrub.bind($('winspect'));
+ }
 }
 // Arrows point downwind. The letter under each arrow is the direction the wind comes from.
 function dirRibbon(obs,fc,rg,x){
@@ -400,6 +327,128 @@ function front(rg){
 }
 window.LPAxis={W,H,T,B,L,R,PAST,get mode(){return mode;},syncNow,setForecastEnd,range,windRange,x:xOf,back,grid,front,stretch,pill};
 
+// Shared hour scrubber for the Temp and Wind charts. Both use the same
+// time domain and x(t), so one snapped hour places both vertical lines.
+(function(){
+ const charts={};
+ let active=null,docBound=false;
+ function tAt(px,rg){
+  const plot=W-L-R;let u=(px-L)/plot;u=Math.min(1,Math.max(0,u));
+  if(linearMode(rg))return rg.t0+u*(rg.t1-rg.t0);
+  if(u<=PAST)return rg.t0+(u/PAST)*(rg.now-rg.t0);
+  return rg.now+((u-PAST)/(1-PAST))*(rg.t1-rg.now);
+ }
+ // Left of now is a measured hour; on and right of now is a forecast hour.
+ function snapHour(px,rg){
+  rg=rg||range();
+  const t=tAt(px,rg);
+  const kind=t<rg.now?'measured':'forecast';
+  let hs=localHourStart(t);
+  if(kind==='measured'&&hs>=rg.now)hs=localHourStart(rg.now-1);
+  if(kind==='forecast'&&hs+HOUR<=rg.now)hs=localHourStart(rg.now);
+  return {t:hs,kind,mid:hs+HOUR/2,at:t};
+ }
+ function lineX(hour,rg){
+  rg=rg||range();
+  let xx=xOf(hour.t+HOUR/2,rg),xn=xOf(rg.now,rg);
+  if(hour.kind==='measured')xx=Math.min(xx,xn);else xx=Math.max(xx,xn);
+  return xx;
+ }
+ function eachChart(fn){Object.keys(charts).forEach(k=>fn(charts[k],k));}
+ function hide(){
+  active=null;
+  eachChart(ch=>{
+   const c=ch.cross&&ch.cross(),r=ch.read&&ch.read();
+   if(c)c.hidden=true;
+   if(r){r.classList.remove('on');r.textContent=HINT;}
+  });
+ }
+ function place(hour){
+  if(!hour)return;
+  const rg=range(),xx=lineX(hour,rg);
+  active=hour;
+  eachChart(ch=>{
+   const svg=ch.svg&&ch.svg(),box=ch.box&&ch.box(),cross=ch.cross&&ch.cross(),read=ch.read&&ch.read();
+   if(!svg||!box||!cross||!read)return;
+   const sr=svg.getBoundingClientRect();
+   if(sr.width<20)return;
+   const br=box.getBoundingClientRect();
+   cross.hidden=false;
+   cross.style.left=((xx/W)*sr.width+(sr.left-br.left)).toFixed(1)+'px';
+   read.classList.add('on');
+   read.innerHTML=ch.html?ch.html(hour):'';
+  });
+ }
+ function showFromEvent(e,svg){
+  if(!svg)return;
+  const sr=svg.getBoundingClientRect();
+  if(sr.width<20)return;
+  let px=(e.clientX-sr.left)/sr.width*W;
+  px=Math.max(L,Math.min(W-R,px));
+  place(snapHour(px,range()));
+ }
+ function svgOf(box){
+  const id=box&&box.id;
+  if(id==='tinspect')return charts.temp&&charts.temp.svg();
+  if(id==='winspect')return charts.wind&&charts.wind.svg();
+  return box&&box.querySelector('svg');
+ }
+ function inside(el){
+  if(!el)return false;
+  let hit=false;
+  eachChart(ch=>{
+   const b=ch.box&&ch.box(),r=ch.read&&ch.read();
+   if((b&&b.contains(el))||(r&&r.contains(el)))hit=true;
+  });
+  return hit;
+ }
+ function bind(box){
+  if(!box||box.dataset.on)return;
+  box.dataset.on='1';
+  let st=null,ptr='mouse';
+  const mouse=e=>e.pointerType==='mouse';
+  box.addEventListener('pointerdown',e=>{
+   ptr=e.pointerType||'mouse';
+   if(mouse(e)){if(e.button!==0)return;showFromEvent(e,svgOf(box));return;}
+   st={id:e.pointerId,x:e.clientX,y:e.clientY,lock:null};
+  });
+  box.addEventListener('pointermove',e=>{
+   ptr=e.pointerType||ptr;
+   if(mouse(e)){showFromEvent(e,svgOf(box));return;}
+   if(!st||e.pointerId!==st.id)return;
+   const dx=e.clientX-st.x,dy=e.clientY-st.y;
+   if(!st.lock){
+    if(dx*dx+dy*dy<64)return;
+    st.lock=Math.abs(dx)>Math.abs(dy)?'x':'y';
+    if(st.lock==='x'){try{box.setPointerCapture(e.pointerId);}catch(err){}}
+   }
+   if(st.lock==='x')showFromEvent(e,svgOf(box));
+  });
+  box.addEventListener('pointerup',e=>{
+   if(mouse(e))return;
+   if(st&&e.pointerId===st.id){
+    const dx=e.clientX-st.x,dy=e.clientY-st.y,tap=dx*dx+dy*dy<64;
+    // A vertical swipe can end without move events. Only a tap or a sideways drag inspects.
+    if(st.lock==='x'||(st.lock==null&&tap))showFromEvent(e,svgOf(box));
+   }
+   st=null;
+  });
+  box.addEventListener('pointercancel',e=>{if(st&&e.pointerId===st.id)st=null;});
+  box.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse'&&ptr==='mouse')hide();});
+  if(!docBound){
+   docBound=true;
+   document.addEventListener('pointerdown',e=>{if(!inside(e.target))hide();});
+  }
+ }
+ window.LPScrub={
+  HINT,tAt,snapHour,lineX,place,hide,bind,
+  register(name,ch){charts[name]=ch;},
+  restore(){if(active)place(active);},
+  active(){return active;},
+  charts(){return Object.keys(charts);}
+ };
+})();
+
 function spanOf(btn){
  const raw=btn.dataset.span||btn.dataset.wspan;
  if(raw==='2d'||raw==='48h')return '48h';
@@ -458,7 +507,7 @@ function windNotes(){
 function boxesOverlap(a,b){return a.x0<b.x0+b.w+4&&a.x0+a.w+4>b.x0&&a.top<b.top+b.h+3&&a.top+a.h+3>b.top;}
 function clearWind(){
  const el=$('wchart');if(el)el.innerHTML='<div class="nod">No wind data available</div>';
- rows=[];renderTable(rows);hideTip();
+ rows=[];renderTable(rows);if(window.LPScrub)LPScrub.hide();
 }
 function drawWind(){
  const el=$('wchart');if(!el)return;
@@ -583,7 +632,7 @@ function drawWind(){
  $('wlg').innerHTML='<span><i class="ws"></i>Speed</span><span><i class="wg"></i>Gust</span><span><i class="fd"></i>Dashed = forecast</span><span><i class="bw"></i>Watch 30+</span><span><i class="ba"></i>Advisory 45+</span><span><i class="bx"></i>Warning 58+</span><span>Arrow points downwind</span>';
  const wa=$('wacc');if(wa)wa.textContent=windMiss(rg);
  lastRg=rg;rows=buildRows(rg,obs,fc);renderTable(rows);
- if(activeKey!=null){const h=rows.find(r=>r.t+'|'+r.kind===activeKey);if(h)placeHour(h);else hideTip();}
+ if(window.LPScrub)LPScrub.restore();
  windNotes();
 }
 window.redrawWind=drawWind;
