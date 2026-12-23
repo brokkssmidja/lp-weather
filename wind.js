@@ -137,7 +137,7 @@ function hideTip(){
  if(c)c.hidden=true;
  if(r){r.classList.remove('on');r.textContent=HINT;}
 }
-function linearMode(rg){return rg.mode==='48h'||rg.mode==='2d';}
+function linearMode(rg){return rg.mode==='48h';}
 function tAt(px,rg){
  const plot=W-L-R;let u=(px-L)/plot;u=Math.min(1,Math.max(0,u));
  if(linearMode(rg))return rg.t0+u*(rg.t1-rg.t0);
@@ -299,8 +299,18 @@ function dirRibbon(obs,fc,rg,x){
 // so both charts share one plot box. Time maps to the same viewBox x, and the SVGs
 // are the same CSS width, so "now" is the same screen x at every viewport.
 const W=400,H=196,T=16,B=40,L=38,R=46,PAST=0.38;
-let mode='week',fcEnd=0,synced=0;
-try{const s=localStorage.getItem(SPANKEY);if(s==='48h'||s==='week')mode=s;}catch(e){}
+const WKEY=(WX.keys&&WX.keys.wspan)||'lpw-wspan';
+function readSpan(){
+ try{
+  const s=localStorage.getItem(SPANKEY);
+  if(s==='48h'||s==='week')return s;
+  const w=localStorage.getItem(WKEY);
+  if(w==='2d'||w==='48h')return '48h';
+  if(w==='8d'||w==='week')return 'week';
+ }catch(e){}
+ return 'week';
+}
+let mode=readSpan(),fcEnd=0,synced=0;
 function syncNow(){synced=Math.floor(Date.now()/60000)*60000;return synced;}
 function setForecastEnd(t){if(t>0&&isFinite(t)){fcEnd=t;syncChrome();}}
 function range(){
@@ -309,16 +319,8 @@ function range(){
  const t1=fcEnd>now+36*HOUR?fcEnd:now+7*DAY;
  return{t0:now-24*HOUR,t1,now,mode};
 }
-// Wind's own window. 8 day is the week view above. 2 day is linear, 12 h back and 36 h ahead.
-const WKEY=(WX.keys&&WX.keys.wspan)||'lpw-wspan';
-let wmode='8d';
-try{const s=localStorage.getItem(WKEY);if(s==='2d'||s==='8d')wmode=s;}catch(e){}
-function windRange(){
- const now=synced||syncNow();
- if(wmode==='2d')return{t0:now-12*HOUR,t1:now+36*HOUR,now,mode:'2d'};
- const t1=fcEnd>now+36*HOUR?fcEnd:now+7*DAY;
- return{t0:now-24*HOUR,t1,now,mode:'week'};
-}
+// Wind uses the same window as the temperature chart so "now" stays on one vertical line.
+function windRange(){return range();}
 function stretch(rg){
  rg=rg||range();if(rg.mode!=='week')return 1;
  const pastH=(rg.now-rg.t0)/HOUR,futH=(rg.t1-rg.now)/HOUR,linear=pastH/(pastH+futH);
@@ -353,8 +355,7 @@ function grid(rg){
   const xx=xOf(tk.t,rg);if(xx<L-1||xx>W-R+1||Math.abs(xx-xn)<3)return;
   const midnight=tk.hh===0;
   let show,stroke;
-  if(rg.mode==='2d'){show=tk.hh%3===0;stroke=midnight?'#ffffff55':tk.hh%6===0?'#ffffff2e':'#ffffff18';}
-  else if(rg.mode==='48h'){show=tk.hh%6===0;stroke=midnight?'#ffffff55':'#ffffff1c';}
+  if(rg.mode==='48h'){show=tk.hh%6===0;stroke=midnight?'#ffffff55':'#ffffff1c';}
   else{show=tk.t<rg.now?tk.hh%6===0:midnight||tk.hh===12;stroke=midnight?'#ffffff55':'#ffffff1c';}
   if(!show)return;
   s+=`<line x1="${xx.toFixed(1)}" x2="${xx.toFixed(1)}" y1="${T}" y2="${yb}" stroke="${stroke}"${midnight?' stroke-dasharray="2 3"':''}/>`;
@@ -371,18 +372,17 @@ function front(rg){
  if(rg.mode==='week')s+=pill(xn,yb+14,Math.round(stretch(rg))+'×','#fff',8);
  // time labels — skip any that would collide, and anything sitting on "now"
  let last=-1e9;
- const labs=[],minLab=rg.mode==='2d'?16:26,nowClear=rg.mode==='2d'?0:18;
+ const labs=[],minLab=26,nowClear=18;
  ticks(rg).forEach(tk=>{
   const inPast=tk.t<rg.now-HOUR/2;
   let text=null;
-  if(rg.mode==='2d'){if(tk.hh%3===0)text=tk.hh===0?wdOf(tk.t):clk(tk.hh);}
-  else if(rg.mode==='48h'){if(tk.hh%6===0)text=tk.hh===0?wdOf(tk.t):clk(tk.hh);}
+  if(rg.mode==='48h'){if(tk.hh%6===0)text=tk.hh===0?wdOf(tk.t):clk(tk.hh);}
   else if(inPast){if(tk.hh%6===0)text=tk.hh===0?wdOf(tk.t):clk(tk.hh);}
   else if(tk.hh===0)text=wdOf(tk.t);
   if(!text)return;
   const xx=xOf(tk.t,rg);
   if(xx<L+14||xx>W-R-14||Math.abs(xx-xn)<nowClear||xx-last<minLab)return;
-  last=xx;labs.push({xx,text,strong:tk.hh===0||(rg.mode==='2d'&&tk.hh%6===0)});
+  last=xx;labs.push({xx,text,strong:tk.hh===0});
  });
  // left edge: name the start of the axis when the first tick is inset
  if(!labs.length||labs[0].xx-L>36){
@@ -398,30 +398,27 @@ function front(rg){
  s+=`<text x="${fc.toFixed(1)}" y="${H-8}" fill="#ffffffc4" font-size="8.5" font-weight="600" text-anchor="middle">forecast</text>`;
  return s;
 }
-window.LPAxis={W,H,T,B,L,R,get mode(){return mode;},syncNow,setForecastEnd,range,x:xOf,back,grid,front,stretch,pill};
+window.LPAxis={W,H,T,B,L,R,PAST,get mode(){return mode;},syncNow,setForecastEnd,range,windRange,x:xOf,back,grid,front,stretch,pill};
 
+function spanOf(btn){
+ const raw=btn.dataset.span||btn.dataset.wspan;
+ if(raw==='2d'||raw==='48h')return '48h';
+ if(raw==='8d'||raw==='week')return 'week';
+ return null;
+}
 function syncChrome(){
- document.querySelectorAll('#spant button').forEach(b=>{
-  const on=b.dataset.span===mode;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on?'true':'false');
+ document.querySelectorAll('#spant button, #wspant button').forEach(b=>{
+  const on=spanOf(b)===mode;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on?'true':'false');
  });
  const note=$('scalenote');if(!note)return;
  if(mode==='48h')note.textContent='Close-up, one even scale: 24 hours ago through 24 hours ahead. The dashed line is now.';
- else if(wmode==='2d')note.textContent='Shaded 24 h is stretched about '+Math.round(stretch())+'×; the dashed line is now.';
  else note.textContent='Same clock on both graphs. Shaded 24 h is stretched about '+Math.round(stretch())+'×; the dashed line is now.';
 }
-function syncWind(){
- document.querySelectorAll('#wspant button').forEach(b=>{
-  const on=b.dataset.wspan===wmode;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on?'true':'false');
- });
-}
-function setWind(m){
- if(m!=='2d'&&m!=='8d')return;
- wmode=m;try{localStorage.setItem(WKEY,wmode);}catch(e){}
- syncNow();syncWind();syncChrome();drawWind();
-}
 function setMode(m){
+ if(m==='2d')m='48h';if(m==='8d')m='week';
  if(m!=='48h'&&m!=='week')return;
- mode=m;try{localStorage.setItem(SPANKEY,mode);}catch(e){}
+ mode=m;
+ try{localStorage.setItem(SPANKEY,mode);localStorage.setItem(WKEY,mode==='48h'?'48h':'week');}catch(e){}
  syncNow();syncChrome();
  window.redrawForecastChart&&window.redrawForecastChart();
  drawWind();
@@ -579,7 +576,7 @@ function drawWind(){
  addPeak(pkObs,xm,L+2,xn-4);
  addPeak(pkFc,xf,xn+4,W-R-2);
  const ribbon=dirRibbon(obs,fc,rg,x);
- const aria=(rg.mode==='2d'?'Wind from 12 hours ago through 36 hours ahead. ':'Wind on a shared clock from 24 hours ago to the end of the forecast. ')+'Solid lines are '+TAG+' measurements. Dashed lines are the NWS forecast, including earlier hours left of now. Arrows point downwind and the letter under each one is where the wind comes from.'
+ const aria=(rg.mode==='48h'?'Wind from 24 hours ago through 24 hours ahead. ':'Wind on a shared clock from 24 hours ago to the end of the forecast. ')+'Solid lines are '+TAG+' measurements. Dashed lines are the NWS forecast, including earlier hours left of now. Arrows point downwind and the letter under each one is where the wind comes from.'
   +(pkObs?` Measured peak ${Math.round(pkObs.g)} mph.`:'')+(pkFc?` Forecast peak ${Math.round(pkFc.g)} mph.`:'');
  ensureChart();
  $('wsvg').innerHTML=`<svg class="axis" viewBox="0 0 ${W} ${H+(ribbon?DR:0)}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${aria}">${s}${ribbon}</svg>`;
@@ -624,9 +621,11 @@ window.renderWindFc=function(hr){
  if(fcPts.length)setForecastEnd(fcPts[fcPts.length-1].t);
  badge(fcPts);drawWind();
 };
-document.addEventListener('click',e=>{const b=e.target.closest('#spant button');if(!b)return;setMode(b.dataset.span);});
-document.addEventListener('click',e=>{const b=e.target.closest('#wspant button');if(!b)return;setWind(b.dataset.wspan);});
-syncChrome();syncWind();
+document.addEventListener('click',e=>{
+ const b=e.target.closest('#spant button, #wspant button');if(!b)return;
+ const m=spanOf(b);if(m)setMode(m);
+});
+syncChrome();
 setTimeout(measured,200);setInterval(measured,5*60*1000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)measured();});
 })();
