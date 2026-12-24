@@ -153,15 +153,16 @@ async function setSpan(cdp, span) {
 }
 
 async function hoverChart(cdp, which, frac) {
+  const past = frac < 0.5;
   return evaluate(cdp, `(() => {
     const svg = document.querySelector(${JSON.stringify(which === 'temp' ? '#tsvg svg' : '#wsvg svg')});
     const box = document.querySelector(${JSON.stringify(which === 'temp' ? '#tinspect' : '#winspect')});
     const r = svg.getBoundingClientRect();
     const A = LPAxis, rg = A.range();
     const xn = A.x(rg.now, rg);
-    const xView = ${frac < 0.5
-      ? `A.L + ${frac} * (xn - A.L)`
-      : `xn + ${frac} * (A.W - A.R - xn)`};
+    const xView = ${past
+      ? `A.L + ${frac / 0.5} * (xn - A.L)`
+      : `xn + ${((frac - 0.5) / 0.5)} * (A.W - A.R - xn)`};
     const x = r.left + (xView / A.W) * r.width;
     const y = r.top + Math.min(40, r.height * 0.4);
     box.dispatchEvent(new PointerEvent('pointermove', {bubbles: true, clientX: x, clientY: y, pointerType: 'mouse'}));
@@ -231,10 +232,11 @@ async function checkSync(cdp, span, tag, source) {
   }
   if (!m.tempOn || !m.windOn) fail(`${tag} from ${source}: readout missing (temp ${m.tempOn}, wind ${m.windOn})`);
   else ok(`${tag} from ${source}: both readouts on`);
-  if (!/forecast/i.test(m.tread) || !/°/.test(m.tread)) fail(`${tag} from ${source}: temp readout ${JSON.stringify(m.tread)}`);
-  else ok(`${tag} from ${source}: temp readout has forecast temperature`);
-  if (!/mph/.test(m.wread)) fail(`${tag} from ${source}: wind readout ${JSON.stringify(m.wread)}`);
+  if (!/\d/.test(m.tread) || !/°/.test(m.tread)) fail(`${tag} from ${source}: temp readout ${JSON.stringify(m.tread)}`);
+  else ok(`${tag} from ${source}: temp readout has a temperature`);
+  if (!/\d/.test(m.wread) || !/mph/.test(m.wread)) fail(`${tag} from ${source}: wind readout ${JSON.stringify(m.wread)}`);
   else ok(`${tag} from ${source}: wind readout has speed`);
+  if (m.wread.trim().split(/\n/).length < 2) fail(`${tag} from ${source}: wind readout is a bare time label ${JSON.stringify(m.wread)}`);
   if (m.hour.kind !== 'forecast') fail(`${tag} from ${source}: expected forecast hour, got ${m.hour.kind}`);
   if (m.touchTemp !== 'pan-y' || m.touchWind !== 'pan-y') fail(`${tag}: touch-action ${m.touchTemp} / ${m.touchWind}`);
   else ok(`${tag}: both charts keep touch-action pan-y`);
@@ -244,6 +246,20 @@ async function checkSync(cdp, span, tag, source) {
   else ok(`${tag} from ${source}: leave clears both hour lines`);
   if (hid.th !== 'Drag sideways or hover for an hour.' || hid.wh !== 'Drag sideways or hover for an hour.') fail(`${tag}: hints not restored`);
   else ok(`${tag} from ${source}: hints restored`);
+}
+
+async function checkPast(cdp, span, tag, source) {
+  await setSpan(cdp, span);
+  const m = await hoverChart(cdp, source, 0.25);
+  if (m.hour.kind !== 'measured') fail(`${tag} past from ${source}: expected measured hour, got ${m.hour && m.hour.kind}`);
+  else ok(`${tag} past from ${source}: snapped to a measured hour`);
+  if (!/\d/.test(m.wread) || !/mph/.test(m.wread)) fail(`${tag} past from ${source}: wind readout ${JSON.stringify(m.wread)}`);
+  else ok(`${tag} past from ${source}: wind readout has speed`);
+  if (!/\d/.test(m.tread) || !/°/.test(m.tread)) fail(`${tag} past from ${source}: temp readout ${JSON.stringify(m.tread)}`);
+  else ok(`${tag} past from ${source}: temp readout has a temperature`);
+  if (m.tempX == null || m.windX == null || Math.abs(m.tempX - m.windX) > 1) fail(`${tag} past from ${source}: hour lines not synced`);
+  else ok(`${tag} past from ${source}: hour lines share X`);
+  await leaveChart(cdp, source);
 }
 
 (async () => {
@@ -272,6 +288,8 @@ async function checkSync(cdp, span, tag, source) {
         await checkSync(cdp, '48h', page.name + ' 48h', 'wind');
         await checkSync(cdp, 'week', page.name + ' 8 day', 'temp');
         await checkSync(cdp, 'week', page.name + ' 8 day', 'wind');
+        await checkPast(cdp, '48h', page.name + ' 48h', 'temp');
+        await checkPast(cdp, 'week', page.name + ' 8 day', 'wind');
       } finally {
         cdp.close();
       }

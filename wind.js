@@ -104,7 +104,16 @@ function buildRows(rg,obs,fc){
    else if(!isNow)continue;
   }
   if(!past){
-   const fp=fcBy.get(hs);if(!fp)continue;
+   let fp=fcBy.get(hs);
+   if(!fp){
+    let bd=1e15;
+    (fc||[]).forEach(p=>{
+     if(!isFinite(p.t))return;
+     const d=Math.abs(p.t-hs);if(d<bd){bd=d;fp=d<=HOUR?p:fp;}
+    });
+    if(bd>HOUR)fp=null;
+   }
+   if(!fp)continue;
    const haveMeas=rows.length&&rows[rows.length-1].t===hs&&rows[rows.length-1].kind==='measured';
    rows.push(Object.assign({t:hs,kind:'forecast',now:isNow&&!haveMeas,label},fromFc(fp)));
   }
@@ -132,10 +141,79 @@ function readHTML(h){
  return `<span class="ln"><b>${h.label}</b><span class="k">${kind}</span></span><span class="ln"><span>${spd}</span>${gst?`<span>${gst}</span>`:''}${dirBits(h.d)}${ch?`<span>${ch}</span>`:''}${fcst}</span>`;
 }
 function linearMode(rg){return rg.mode==='48h';}
+function gridAt(map,t){
+ if(!map)return null;
+ if(map[t]!=null&&isFinite(+map[t]))return +map[t];
+ const hs=localHourStart(t);
+ if(map[hs]!=null&&isFinite(+map[hs]))return +map[hs];
+ let best=null,bd=1e15;
+ for(const k in map){
+  const kt=+k;if(!isFinite(kt)||map[k]==null||!isFinite(+map[k]))continue;
+  const d=Math.abs(kt-t);if(d<bd){bd=d;best=+map[k];}
+ }
+ return bd<=HOUR?best:null;
+}
+function nearestFc(hs){
+ const he=hs+HOUR, mid=hs+HOUR/2;
+ let inside=null, near=null, nd=1e15;
+ (fcPts||[]).forEach(p=>{
+  if(!isFinite(p.t))return;
+  if(p.t>=hs-60000&&p.t<he+60000){
+   if(!inside||Math.abs(p.t-hs)<Math.abs(inside.t-hs))inside=p;
+  }
+  const d=Math.abs(p.t-mid);if(d<nd){nd=d;near=p;}
+ });
+ if(inside)return inside;
+ return nd<=HOUR?near:null;
+}
+function hourFc(hs){
+ const hr=(window.LPForecast&&LPForecast.hourly)||[];
+ let best=null,bd=1e15;
+ hr.forEach(h=>{
+  const t=Date.parse(h.startTime);if(!isFinite(t))return;
+  const end=h.endTime?Date.parse(h.endTime):t+HOUR;
+  if(bd>0&&t<=hs+HOUR/2&&hs+HOUR/2<end){best=h;bd=0;return;}
+  if(bd===0)return;
+  const d=Math.abs(t-hs);if(d<bd){bd=d;best=h;}
+ });
+ return bd<=HOUR?best:null;
+}
+function windHour(hour){
+ const hs=hour.t, he=hs+HOUR;
+ const row=rows.find(r=>r.t===hs&&r.kind===hour.kind)||rows.find(r=>Math.abs(r.t-hs)<60000&&r.kind===hour.kind)||rows.find(r=>Math.abs(r.t-hs)<60000);
+ if(hour.kind==='measured'){
+  const m=aggMeasured(obsPts||[],hs,Math.min(he,(LPAxis&&LPAxis.range().now||he)+1));
+  if(m&&(ok(m.s)||ok(m.g)||ok(m.d)))return Object.assign({t:hs,kind:'measured',label:hourLabel(hs)},m);
+  if(row&&row.kind==='measured')return row;
+ }
+ const fp=nearestFc(hs), hp=hourFc(hs), grid=(window.LPForecast&&LPForecast.windGrid)||null;
+ const spdFrom=txt=>{const m=String(txt||'').match(/\d+/g);return m?Math.max(...m.map(Number)):null;};
+ const s=fp&&ok(fp.s)?fp.s:(hp?spdFrom(hp.windSpeed):null);
+ const g=fp&&ok(fp.g)?fp.g:(hp&&ok(hp.gust)?hp.gust:gridAt(grid&&grid.gust,hs));
+ const d=fp&&ok(fp.d)?fp.d:(hp&&DIRS[hp.windDirection]!=null?DIRS[hp.windDirection]:gridAt(grid&&grid.dir,hs));
+ const c=fp&&ok(fp.c)?fp.c:(hp&&ok(hp.chill)?hp.chill:null);
+ const s2=ok(s)?s:gridAt(grid&&grid.speed,hs);
+ if(ok(s2)||ok(g)||ok(d)|| (row&&row.kind==='forecast')){
+  if(row&&row.kind==='forecast'&&ok(row.s))return row;
+  return {t:hs,kind:'forecast',label:hourLabel(hs),s:s2,g,d,chill:c==null?null:Math.round(c)};
+ }
+ if(row)return row;
+ return {t:hs,kind:hour.kind,label:hourLabel(hs),s:null,g:null,d:null,chill:null};
+}
 function windReadHTML(hour){
- const h=rows.find(r=>r.t===hour.t&&r.kind===hour.kind)||rows.find(r=>r.t===hour.t);
- if(h)return readHTML(h);
- return `<span class="ln"><b>${hourLabel(hour.t)}</b><span class="k">${hour.kind}</span></span>`;
+ const h=windHour(hour);
+ const kind=h.kind==='measured'?'measured':'forecast';
+ const bits=[];
+ if(ok(h.s))bits.push(`<span>${Math.round(h.s)} mph</span>`);
+ if(ok(h.g))bits.push(`<span>gust ${Math.round(h.g)}</span>`);
+ const dir=dirBits(h.d);if(dir)bits.push(dir);
+ if(h.chill!=null)bits.push(`<span>chill ${degTxt(h.chill)}</span>`);
+ if(h.kind==='measured'&&window.LPFcHist){
+  const f=LPFcHist.get(h.t);
+  if(f){const fb=[];if(ok(f.ws))fb.push(Math.round(f.ws)+' mph');if(ok(f.wg))fb.push('g'+Math.round(f.wg));if(fb.length)bits.push(`<span>forecast ${fb.join(' ')}</span>`);}
+ }
+ if(!bits.length)bits.push('<span>—</span>');
+ return `<span class="ln"><b>${h.label||hourLabel(hour.t)}</b><span class="k">${kind}</span></span><span class="ln">${bits.join('')}</span>`;
 }
 function renderTable(list){
  const body=$('whourb');if(!body)return;

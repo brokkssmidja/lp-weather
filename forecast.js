@@ -182,6 +182,7 @@ async function getFc(){
  const alerts=await alertsP;
  const sk=skyHours(g),gu=gridHours(g,'windGust'),gk=String(g?.properties?.windGust?.uom||'km_h');
  const wsR=gridHours(g,'windSpeed'),wsU=String(g?.properties?.windSpeed?.uom||gk);
+ const wdR=gridHours(g,'windDirection');
  const wcU=String(g?.properties?.windChill?.uom||'degC'),wcR=gridHours(g,'windChill');
  const mphOf=(v,u)=>v==null||!isFinite(+v)?null:/km_h/.test(u)?+v*0.621371:/m_s/.test(u)?+v*2.23694:/kt/.test(u)?+v*1.15078:+v;
  const toMph=v=>mphOf(v,gk);
@@ -195,7 +196,12 @@ async function getFc(){
  hourly.forEach(p=>{const t=Date.parse(p.startTime),m=String(p.windSpeed||'').match(/\d+/g),sp=m?Math.max(...m.map(Number)):null;
   put(t,{tf:p.temperature,ws:sp,wg:p.gust});});
  const qpf=qpfBlocks(g),snow=amtBlocks(g,'snowfallAmount'),ice=amtBlocks(g,'iceAccumulation');
- return{at:Date.now(),daily:d.properties.periods,hourly,gridT,hasSky:!!g&&Object.keys(sk).length>0,qpf,snow,ice,alerts,snap:{hours:Object.values(by),qpf}};
+ const toMphGrid=(v,u)=>v==null||!isFinite(+v)?null:/km_h/.test(u)?+v*0.621371:/m_s/.test(u)?+v*2.23694:/kt/.test(u)?+v*1.15078:+v;
+ const windGrid={speed:{},gust:{},dir:{}};
+ for(const k in wsR)windGrid.speed[k]=toMphGrid(wsR[k],wsU);
+ for(const k in gu)windGrid.gust[k]=toMphGrid(gu[k],gk);
+ for(const k in wdR)if(wdR[k]!=null&&isFinite(+wdR[k]))windGrid.dir[k]=+wdR[k];
+ return{at:Date.now(),daily:d.properties.periods,hourly,gridT,hasSky:!!g&&Object.keys(sk).length>0,qpf,snow,ice,alerts,windGrid,snap:{hours:Object.values(by),qpf}};
 }
 function part(p,lbl){if(!p)return`<div class="pt"><div class="pl">${lbl}</div><div class="t">—</div></div>`;
  const pp=p.probabilityOfPrecipitation?.value||0;
@@ -328,7 +334,7 @@ function forecastHour(hs){
   const t=Date.parse(h.startTime);if(!isFinite(t))return;
   const d=Math.abs(t-hs);if(d<bd){bd=d;best=h;}
  });
- return bd<=20*60*1000?best:null;
+ return bd<=36e5?best:null;
 }
 function hourAmtTxt(hs){
  if(!lastFc)return'';
@@ -345,18 +351,20 @@ function tempReadHTML(hour){
  const label=hourLabel(hour.t);
  if(kind==='measured'){
   const tf=measuredTemp(hour.t);
-  const deg=tf==null?'—':Math.round(tf)+'°';
-  return `<span class="ln"><b>${label}</b><span class="k">${kind}</span></span><span class="ln"><span>${deg}</span></span>`;
+  const bits=tf==null?['<span>—</span>']:[`<span>${Math.round(tf)}°</span>`];
+  return `<span class="ln"><b>${label}</b><span class="k">${kind}</span></span><span class="ln">${bits.join('')}</span>`;
  }
  const h=forecastHour(hour.t);
- const tf=h&&h.temperature!=null&&isFinite(h.temperature)?Math.round(h.temperature)+'°':'—';
- const rain=h?(h.probabilityOfPrecipitation?.value||0):null;
+ const tf=h&&h.temperature!=null&&isFinite(h.temperature)?Math.round(h.temperature)+'°':null;
+ const rain=h&&h.probabilityOfPrecipitation&&h.probabilityOfPrecipitation.value!=null?h.probabilityOfPrecipitation.value:null;
  const cloud=h&&h.sky!=null&&isFinite(h.sky)?Math.round(h.sky):null;
  const amt=hourAmtTxt(hour.t);
- const bits=[`<span>${tf}</span>`];
+ const bits=[];
+ if(tf!=null)bits.push(`<span>${tf}</span>`);
  if(rain!=null)bits.push(`<span>${rain}% rain</span>`);
  if(cloud!=null)bits.push(`<span>${cloud}% cloud</span>`);
  if(amt)bits.push(`<span>${amt}</span>`);
+ if(!bits.length)bits.push('<span>—</span>');
  return `<span class="ln"><b>${label}</b><span class="k">${kind}</span></span><span class="ln">${bits.join('')}</span>`;
 }
 function ensureTempChart(){
