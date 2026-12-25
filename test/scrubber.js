@@ -142,7 +142,7 @@ async function openPage(port, url, viewport) {
   await evaluate(cdp, `localStorage.clear()`);
   await cdp.send('Page.reload', {ignoreCache: true});
   await waitFor(cdp, `document.readyState === 'complete'`);
-  await waitFor(cdp, `!!(window.LPScrub && document.querySelector('#tinspect') && document.querySelector('#winspect') && document.querySelector('#chart svg.axis .nowline') && document.querySelector('#wchart svg.axis .nowline'))`, 60000);
+  await waitFor(cdp, `!!(window.LPScrub && document.querySelector('#tinspect') && document.querySelector('#winspect') && document.querySelector('#chart svg.axis .nowline') && document.querySelector('#wchart svg.axis .nowline') && document.querySelector('#pchart'))`, 60000);
   return cdp;
 }
 
@@ -167,13 +167,15 @@ async function hoverChart(cdp, which, frac) {
     const y = r.top + Math.min(40, r.height * 0.4);
     box.dispatchEvent(new PointerEvent('pointermove', {bubbles: true, clientX: x, clientY: y, pointerType: 'mouse'}));
     const hour = LPScrub.snapHour(xView, rg);
-    const tc = document.querySelector('#tcross'), wc = document.querySelector('#wcross');
+    const tc = document.querySelector('#tcross'), wc = document.querySelector('#wcross'), pc = document.querySelector('#pcross');
     return {
       hour,
       xView,
       lineX: LPScrub.lineX(hour, rg),
       tempX: tc && !tc.hidden ? tc.getBoundingClientRect().x : null,
       windX: wc && !wc.hidden ? wc.getBoundingClientRect().x : null,
+      precipX: pc && !pc.hidden ? pc.getBoundingClientRect().x : null,
+      hasPrecip: !!document.querySelector('#pchart svg.axis .nowline'),
       tempOn: document.querySelector('#tread').classList.contains('on'),
       windOn: document.querySelector('#wread').classList.contains('on'),
       tread: document.querySelector('#tread').innerText,
@@ -234,6 +236,10 @@ async function checkSync(cdp, span, tag, source) {
   else ok(`${tag} from ${source}: both readouts on`);
   if (!/\d/.test(m.tread) || !/°/.test(m.tread)) fail(`${tag} from ${source}: temp readout ${JSON.stringify(m.tread)}`);
   else ok(`${tag} from ${source}: temp readout has a temperature`);
+  if (m.hasPrecip) {
+    if (m.precipX == null || Math.abs(m.precipX - m.tempX) > 1) fail(`${tag} from ${source}: precip hour line ${m.precipX} vs temp ${m.tempX}`);
+    else ok(`${tag} from ${source}: precip hour line shares X`);
+  }
   if (!/\d/.test(m.wread) || !/mph/.test(m.wread)) fail(`${tag} from ${source}: wind readout ${JSON.stringify(m.wread)}`);
   else ok(`${tag} from ${source}: wind readout has speed`);
   if (m.wread.trim().split(/\n/).length < 2) fail(`${tag} from ${source}: wind readout is a bare time label ${JSON.stringify(m.wread)}`);
@@ -277,8 +283,10 @@ async function checkPast(cdp, span, tag, source) {
       const cdp = await openPage(dbg, page.url, page);
       try {
         const charts = await evaluate(cdp, `LPScrub.charts().slice().sort().join(',')`);
-        if (charts !== 'temp,wind') fail(`${page.name}: registered charts ${charts}`);
-        else ok(`${page.name}: temp and wind share the scrubber`);
+        const hasPrecip = await evaluate(cdp, `!!document.querySelector('#pchart svg.axis .nowline')`);
+        const want = hasPrecip ? 'precip,temp,wind' : 'temp,wind';
+        if (charts !== want) fail(`${page.name}: registered charts ${charts}`);
+        else ok(`${page.name}: ${want} share the scrubber`);
         const hint = await evaluate(cdp, `document.querySelector('#tread').textContent`);
         if (hint !== 'Drag sideways or hover for an hour.') fail(`${page.name}: temp hint ${JSON.stringify(hint)}`);
         else ok(`${page.name}: temp chart has the hour hint`);

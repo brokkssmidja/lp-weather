@@ -469,6 +469,7 @@ window.LPAxis={W,H,T,B,L,R,PAST,get mode(){return mode;},syncNow,setForecastEnd,
   const id=box&&box.id;
   if(id==='tinspect')return charts.temp&&charts.temp.svg();
   if(id==='winspect')return charts.wind&&charts.wind.svg();
+  if(id==='pinspect')return charts.precip&&charts.precip.svg();
   return box&&box.querySelector('svg');
  }
  function inside(el){
