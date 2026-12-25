@@ -67,6 +67,61 @@ function overlapMm(blocks,t0,t1){
 const inOf=mm=>mm/25.4;
 function fmtRain(inches){if(!(inches>=0.01))return'';if(inches<0.1)return'<0.1"';return inches.toFixed(2)+'"';}
 function fmtSnow(inches){if(!(inches>=0.1))return'';return (Math.round(inches*10)/10).toFixed(1)+'"';}
+// Snow depth is inches of snow; QPF is inches of water. A block ratio near 10:1 is
+// treated as snow. A low snowfall/QPF ratio means rain is mixed in, so leftover
+// liquid uses the typical ~10:1 snow-to-liquid ratio and rain stays visible.
+const SNOW_RATIO_TYP=10,SNOW_RATIO_MIN=4;
+function splitRainSnow(qpfIn,snowIn){
+ const qpf=Math.max(0,+qpfIn||0),snow=Math.max(0,+snowIn||0);
+ if(!(snow>=0.05))return{rain:qpf,snow:0,ratio:null,qpf};
+ let ratio=qpf>=0.01?snow/qpf:SNOW_RATIO_TYP;
+ if(!(ratio>=SNOW_RATIO_MIN))ratio=SNOW_RATIO_TYP;
+ const rain=Math.max(0,qpf-snow/ratio);
+ return{rain,snow:snow>=0.1?snow:0,ratio,qpf};
+}
+function blockEnd(b){return b.t+(b.ms||((b.hrs||0)*36e5));}
+function precipCuts(fc,t0,t1){
+ const s=new Set([t0,t1]);
+ (fc&&fc.qpf||[]).concat(fc&&fc.snow||[]).forEach(b=>{
+  if(!b||!isFinite(b.t))return;
+  if(b.t>t0&&b.t<t1)s.add(b.t);
+  const e=blockEnd(b);if(e>t0&&e<t1)s.add(e);
+ });
+ return [...s].filter(t=>isFinite(t)).sort((a,b)=>a-b);
+}
+function precipSlice(fc,t0,t1){
+ const qpf=inOf(overlapMm(fc&&fc.qpf,t0,t1)),snow=inOf(overlapMm(fc&&fc.snow,t0,t1));
+ return Object.assign({t0,t1},splitRainSnow(qpf,snow));
+}
+function precipBars(fc,rg){
+ if(!fc||!rg)return[];
+ // NWS amount grids are 6 h blocks. Hourly slices in 48 h view are often
+ // thinner than a pixel and below the 0.1" snow label floor, so both spans
+ // draw one bar per overlapping NWS block.
+ const t0=rg.now,t1=rg.t1,out=[],cuts=precipCuts(fc,t0,t1);
+ for(let i=0;i<cuts.length-1;i++){
+  const sl=precipSlice(fc,cuts[i],cuts[i+1]);
+  if(sl.rain>=0.01||sl.snow>=0.1)out.push(sl);
+ }
+ return out;
+}
+function precipTotals(fc,t0,t1){
+ let rain=0,snow=0;
+ const cuts=precipCuts(fc,t0,t1);
+ for(let i=0;i<cuts.length-1;i++){
+  const sl=precipSlice(fc,cuts[i],cuts[i+1]);
+  rain+=sl.rain;snow+=sl.snow;
+ }
+ return{rain,snow};
+}
+function fmtPrecipTotals(rain,snow,label){
+ const bits=[];
+ if(rain>=0.01)bits.push((fmtRain(rain)||'<0.1"')+' rain');
+ if(snow>=0.1)bits.push((fmtSnow(snow)||'0.1"')+' snow');
+ if(!bits.length)return'';
+ return (label?label+': ':'')+bits.join(' · ');
+}
+window.LPPrecip={splitRainSnow,precipSlice,precipBars,precipTotals,fmtPrecipTotals,overlapMm,inOf,fmtRain,fmtSnow};
 function mixedPrecip(p,rain,snow){
  const t=String(p?.shortForecast||'')+' '+String(p?.detailedForecast||'');
  if(snow>=0.1&&rain>=0.1&&/rain|shower|drizzle|thunder/i.test(t)&&/snow|sleet|wintry|ice/i.test(t))return true;
@@ -339,10 +394,11 @@ function forecastHour(hs){
 function hourAmtTxt(hs){
  if(!lastFc)return'';
  const t0=hs,t1=hourEnd(hs);
- const rain=inOf(overlapMm(lastFc.qpf,t0,t1)),snow=inOf(overlapMm(lastFc.snow,t0,t1)),ice=inOf(overlapMm(lastFc.ice,t0,t1));
+ const qpf=inOf(overlapMm(lastFc.qpf,t0,t1)),snow=inOf(overlapMm(lastFc.snow,t0,t1)),ice=inOf(overlapMm(lastFc.ice,t0,t1));
+ const sl=splitRainSnow(qpf,snow);
  const bits=[];
- if(snow>=0.1)bits.push(fmtSnow(snow)+' snow');
- else if(rain>=0.01)bits.push(fmtRain(rain));
+ if(sl.rain>=0.01)bits.push(fmtRain(sl.rain)||'<0.1"');
+ if(snow>=0.05)bits.push('❄️ '+(fmtSnow(snow)||'<0.1"'));
  if(ice>0.01)bits.push((ice<0.1?'<0.1"':ice.toFixed(2)+'"')+' ice');
  return bits.join(' ');
 }
@@ -385,14 +441,100 @@ function ensureTempChart(){
 function drawChart(fc){
  const el=$('chart');if(!el||!fc)return;
  const html=chart(fc.hourly),hint=chartMiss();
- if(!html||html.indexOf('<svg')<0){el.innerHTML=html||'<div class="nod">No temperature data</div>';return;}
+ if(!html||html.indexOf('<svg')<0){el.innerHTML=html||'<div class="nod">No temperature data</div>';drawPrecip(fc);return;}
  ensureTempChart();
  $('tsvg').innerHTML=html;
  $('tlg').innerHTML=legend(fc);
  const acc=$('tacc');if(acc)acc.textContent=hint||'';
+ drawPrecip(fc);
  if(window.LPScrub)LPScrub.restore();
 }
-window.redrawForecastChart=function(){if(lastFc)drawChart(lastFc);};
+function niceMax(v,floor,step){
+ const m=Math.max(floor,v||0);
+ return Math.ceil(m/step-1e-9)*step;
+}
+function precipReadHTML(hour){
+ const label=hourLabel(hour.t);
+ if(hour.kind!=='forecast')return `<span class="ln"><b>${label}</b><span class="k">measured</span></span><span class="ln"><span>forecast amounts start at now</span></span>`;
+ const amt=hourAmtTxt(hour.t);
+ return `<span class="ln"><b>${label}</b><span class="k">forecast</span></span><span class="ln"><span>${amt||'no rain or snow'}</span></span>`;
+}
+function ensurePrecip(){
+ const chartEl=$('chart');if(!chartEl)return null;
+ let el=$('pchart');
+ if(!el){
+  el=document.createElement('div');
+  el.id='pchart';el.className='pstrip';
+  chartEl.after(el);
+ }
+ return el;
+}
+function precipChartSVG(fc,rg,bars,rainMax,snowMax){
+ const A=window.LPAxis,W=A.W,L=A.L,R=A.R;
+ const Hs=78,Ts=16,Bs=10,yb=Hs-Bs,ph=yb-Ts;
+ const x=t=>A.x(t,rg),xn=x(rg.now);
+ let s=`<rect class="plotbox" x="${L}" y="${Ts}" width="${W-L-R}" height="${ph}" fill="none"/>`;
+ s+=`<rect class="pastshade" x="${L}" y="${Ts}" width="${Math.max(0,xn-L).toFixed(1)}" height="${ph}" fill="rgba(255,255,255,0.10)"/>`;
+ s+=A.grid(rg).replace(new RegExp(`y1="${A.T}" y2="${A.H-A.B}"`,'g'),`y1="${Ts}" y2="${yb}"`);
+ s+=`<text x="${L-4}" y="${Ts-4}" fill="#9fd3ff" font-size="8" text-anchor="end">${rainMax.toFixed(2)}"</text>`;
+ s+=`<text x="${W-R+3}" y="${Ts-4}" fill="#e8f4ff" font-size="8">${snowMax.toFixed(1)}"</text>`;
+ s+=`<text x="${L-4}" y="${yb+1}" fill="#9fd3ff" font-size="7" text-anchor="end">rain</text>`;
+ s+=`<text x="${W-R+3}" y="${yb+1}" fill="#e8f4ff" font-size="7">snow</text>`;
+ bars.forEach(b=>{
+  const x0=x(Math.max(b.t0,rg.now)),x1=x(Math.min(b.t1,rg.t1));
+  const w=x1-x0;if(w<0.4)return;
+  const both=b.rain>=0.01&&b.snow>=0.1,gap=both?Math.min(1.1,w*0.12):0;
+  const rw=both?(w-gap)/2:w;
+  if(b.rain>=0.01){
+   const bh=Math.max(2.4,b.rain/rainMax*ph);
+   s+=`<rect class="prbar" x="${x0.toFixed(1)}" y="${(yb-bh).toFixed(1)}" width="${rw.toFixed(1)}" height="${bh.toFixed(1)}" fill="#2b7bd6"/>`;
+  }
+  if(b.snow>=0.1){
+   const bh=Math.max(2.4,b.snow/snowMax*ph),sx=both?x0+rw+gap:x0;
+   s+=`<rect class="psbar" x="${sx.toFixed(1)}" y="${(yb-bh).toFixed(1)}" width="${rw.toFixed(1)}" height="${bh.toFixed(1)}" fill="#e8f4ff"/>`;
+  }
+ });
+ s+=`<line x1="${L}" x2="${W-R}" y1="${yb}" y2="${yb}" stroke="#ffffff3a" stroke-width="1"/>`;
+ s+=`<line class="nowline" x1="${xn.toFixed(1)}" x2="${xn.toFixed(1)}" y1="2" y2="${yb}" stroke="#f4f8ff" stroke-width="1.25" stroke-dasharray="3 2.5"/>`;
+ const aria='Forecast precipitation amounts on the same clock as the temperature chart. Blue bars are rain in inches of water. White bars are snow in inches of snow depth.';
+ return `<svg class="axis" viewBox="0 0 ${W} ${Hs}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${aria}">${s}</svg>`;
+}
+function ensurePrecipInspect(){
+ if($('pinspect'))return;
+ const hint=(window.LPScrub&&LPScrub.HINT)||'Drag sideways or hover for an hour.';
+ $('pchart').innerHTML='<div class="phd" id="ptot"></div><div class="winspect" id="pinspect"><div id="psvg"></div><div class="wcross" id="pcross" hidden></div></div><div class="wread pread" id="pread" role="status">'+hint+'</div><div class="lg" id="plg"></div><details class="phow"><summary>How this works</summary><p>Snow depth comes from NWS\'s snow-to-liquid ratio (~10:1 typical).</p></details>';
+ if(window.LPScrub){
+  LPScrub.register('precip',{
+   svg(){return $('psvg')&&$('psvg').querySelector('svg');},
+   box(){return $('pinspect');},
+   cross(){return $('pcross');},
+   read(){return $('pread');},
+   html:precipReadHTML
+  });
+  LPScrub.bind($('pinspect'));
+ }
+}
+function drawPrecip(fc){
+ const el=ensurePrecip();if(!el||!fc)return;
+ const A=window.LPAxis;if(!A){el.innerHTML='';return;}
+ const rg=A.range();
+ const totEnd=rg.mode==='48h'?rg.now+24*36e5:rg.t1;
+ const tot=precipTotals(fc,rg.now,totEnd);
+ const bars=precipBars(fc,rg);
+ if(!(tot.rain>=0.01)&&!(tot.snow>=0.1)&&!bars.length){
+  el.innerHTML='<div class="pnone">No rain or snow forecast</div>';
+  return;
+ }
+ const rainMax=niceMax(Math.max(0,...bars.map(b=>b.rain),tot.rain),0.25,0.05);
+ const snowMax=niceMax(Math.max(0,...bars.map(b=>b.snow),tot.snow),2,0.5);
+ const label=rg.mode==='48h'?'Next 24 h':'8 day';
+ ensurePrecipInspect();
+ $('ptot').textContent=fmtPrecipTotals(tot.rain,tot.snow,label)||'Precipitation amounts';
+ $('psvg').innerHTML=precipChartSVG(fc,rg,bars,rainMax,snowMax);
+ $('plg').innerHTML='<span><i class="pr"></i>Rain, inches of water</span><span><i class="ps"></i>Snow, inches of snow</span>';
+ if(window.LPScrub)LPScrub.restore();
+}
+window.redrawForecastChart=function(){if(lastFc){drawChart(lastFc);}};
 function render(fc,stale){lastFc=fc;window.LPForecast=fc;try{window.renderSummary&&renderSummary(fc);}catch(e){}
  window.renderNext12&&renderNext12(fc.hourly,fc.gridT);
  renderN12Amt(fc);

@@ -158,6 +158,7 @@ async function measure(cdp) {
     const wr = A.windRange();
     const tLine = document.querySelector('#chart svg.axis .nowline');
     const wLine = document.querySelector('#wchart svg.axis .nowline');
+    const pLine = document.querySelector('#pchart svg.axis .nowline');
     const tSvg = document.querySelector('#chart svg.axis');
     const wSvg = document.querySelector('#wchart svg.axis');
     const tCard = document.querySelector('#chart').closest('.c.chart');
@@ -174,6 +175,8 @@ async function measure(cdp) {
       weekNowX: A.L + A.PAST * (A.W - A.L - A.R),
       tempRectX: tLine.getBoundingClientRect().x,
       windRectX: wLine.getBoundingClientRect().x,
+      precipRectX: pLine ? pLine.getBoundingClientRect().x : null,
+      precipVb: document.querySelector('#pchart svg.axis')?.getAttribute('viewBox') || null,
       tempSvg: {w: tSvg.getBoundingClientRect().width, vb: tSvg.getAttribute('viewBox'), L: A.L, R: A.R},
       windSvg: {w: wSvg.getBoundingClientRect().width, vb: wSvg.getAttribute('viewBox')},
       pad: {temp: ts.paddingLeft + '/' + ts.paddingRight, wind: ws.paddingLeft + '/' + ws.paddingRight},
@@ -225,6 +228,13 @@ async function checkView(cdp, span, viewportName) {
   if (m.pad.temp !== m.pad.wind) fail(`${tag}: card padding differs ${m.pad.temp} vs ${m.pad.wind}`);
   else ok(`${tag}: card padding matches (${m.pad.temp})`);
   if (m.ribbonNow != null && Math.abs(m.ribbonNow - m.windRectX) > 1) fail(`${tag}: direction-strip now line is off by ${Math.abs(m.ribbonNow - m.windRectX)}`);
+  if (m.precipRectX != null) {
+    const pdx = Math.abs(m.precipRectX - m.tempRectX);
+    if (pdx > 1) fail(`${tag}: precip now X differs by ${pdx.toFixed(3)} px (${m.precipRectX} vs ${m.tempRectX})`);
+    else ok(`${tag}: precip now X matches temp within 1 px (Δ ${pdx.toFixed(3)})`);
+    if (!m.precipVb || m.precipVb.split(' ')[2] !== '400') fail(`${tag}: precip viewBox ${m.precipVb}`);
+    else ok(`${tag}: precip SVG uses viewBox width 400`);
+  }
 }
 
 async function checkSyncFromWind(cdp) {
