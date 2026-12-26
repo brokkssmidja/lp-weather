@@ -121,7 +121,130 @@ function fmtPrecipTotals(rain,snow,label){
  if(!bits.length)return'';
  return (label?label+': ':'')+bits.join(' · ');
 }
-window.LPPrecip={splitRainSnow,precipSlice,precipBars,precipTotals,fmtPrecipTotals,overlapMm,inOf,fmtRain,fmtSnow};
+const SNOW_TRACE=0.1,SNOW_GAP=12*36e5,SNOW_BANNER=2,SNOW_DAY=0.5,EIGHT_DAY=8*24*36e5;
+function fmtSnowIn(inches){
+ const r=Math.round((+inches||0)*10)/10;
+ if(!(r>=0.1))return'';
+ return (Math.abs(r-Math.round(r))<0.05?String(Math.round(r)):r.toFixed(1))+'"';
+}
+function snowAmt(fc,t0,t1){return inOf(overlapMm(fc&&fc.snow,t0,t1));}
+function snowSlices(fc,t0,t1){
+ const cuts=precipCuts(fc,t0,t1),out=[];
+ for(let i=0;i<cuts.length-1;i++)out.push(precipSlice(fc,cuts[i],cuts[i+1]));
+ return out;
+}
+function snowStorms(fc,t0,t1){
+ const slices=snowSlices(fc,t0,t1),storms=[];
+ let cur=null,dryFrom=null;
+ const close=()=>{if(cur&&cur.snow>=SNOW_TRACE)storms.push(cur);cur=null;dryFrom=null;};
+ slices.forEach(sl=>{
+  if(sl.snow>=SNOW_TRACE){
+   if(cur&&dryFrom!=null&&sl.t0-dryFrom>=SNOW_GAP)close();
+   if(!cur)cur={t0:sl.t0,t1:sl.t1,snow:0,slices:[]};
+   cur.t1=sl.t1;cur.snow+=sl.snow;cur.slices.push(sl);dryFrom=null;
+  }else if(cur){
+   if(dryFrom==null)dryFrom=sl.t0;
+   if(sl.t1-dryFrom>=SNOW_GAP)close();
+  }
+ });
+ close();
+ return storms;
+}
+function snowCumulative(fc,t0,t1){
+ const slices=snowSlices(fc,t0,t1);let acc=0;const pts=[{t:t0,v:0}];
+ slices.forEach(sl=>{
+  if(pts[pts.length-1].t<sl.t0)pts.push({t:sl.t0,v:acc});
+  if(sl.snow>0){acc+=sl.snow;pts.push({t:sl.t1,v:acc});}
+  else pts.push({t:sl.t1,v:acc});
+ });
+ if(pts[pts.length-1].t<t1)pts.push({t:t1,v:acc});
+ return{pts,total:acc};
+}
+function nyParts(t){
+ const p=new Intl.DateTimeFormat('en-US',{timeZone:TZ,weekday:'short',hour:'numeric',hourCycle:'h23',minute:'2-digit',second:'2-digit'}).formatToParts(new Date(t));
+ const n=ty=>p.find(x=>x.type===ty)?.value;
+ return{wd:n('weekday'),hh:+n('hour')%24,mm:+n('minute'),ss:+n('second')};
+}
+function nyMidnight(t){
+ const {hh,mm,ss}=nyParts(t);
+ return t-(hh*36e5+mm*60000+ss*1000+(t%1000));
+}
+function nextNyMidnight(t){return nyMidnight(t+26*36e5);}
+function snowDayTotals(fc,t0,t1){
+ const out=[];let d=nyMidnight(t0);
+ for(let i=0;i<12&&d<t1;i++){
+  const a=Math.max(d,t0),b=Math.min(nextNyMidnight(d),t1);
+  if(b>a){
+   const snow=precipTotals(fc,a,b).snow;
+   if(snow>=SNOW_DAY)out.push({t0:a,t1:b,mid:(a+b)/2,snow,label:nyParts(a).wd+' '+fmtSnowIn(snow)});
+  }
+  d=nextNyMidnight(d);
+ }
+ return out;
+}
+function snowHalfTotals(fc,now){
+ const out=[];
+ [[0,12,'Next 12 h'],[12,24,'12–24 h']].forEach(([a,b,name])=>{
+  const t0=now+a*36e5,t1=now+b*36e5,snow=precipTotals(fc,t0,t1).snow;
+  if(snow>=SNOW_DAY)out.push({t0,t1,mid:(t0+t1)/2,snow,label:name+' '+fmtSnowIn(snow)});
+ });
+ return out;
+}
+function perLab(p){
+ const n=String(p&&p.name||'');
+ if(/^(today|tonight|overnight|this (morning|afternoon|evening))$/i.test(n))return n.toLowerCase();
+ if(/christmas/i.test(n))return p.isDaytime?'Christmas':'Christmas night';
+ if(/new year/i.test(n))return p.isDaytime?"New Year's Day":"New Year's night";
+ return new Date(p.startTime).toLocaleString('en-US',{timeZone:TZ,weekday:'short'})+(p.isDaytime?'':' night');
+}
+function stormWindow(fc,storm){
+ const hit=(fc&&fc.daily||[]).filter(p=>{
+  const a=Math.max(Date.parse(p.startTime),storm.t0),b=Math.min(Date.parse(p.endTime),storm.t1);
+  if(!(b>a))return false;
+  return snowAmt(fc,a,b)>=SNOW_TRACE;
+ });
+ if(hit.length){
+  const a=perLab(hit[0]),b=perLab(hit[hit.length-1]);
+  return a===b?a:a+' – '+b;
+ }
+ const a=nyParts(storm.t0),b=nyParts(Math.max(storm.t0,storm.t1-1));
+ const left=a.wd+(a.hh>=18||a.hh<6?' night':'');
+ const right=b.wd+(b.hh>=18||b.hh<6?' night':'');
+ return left===right?left:left+' – '+right;
+}
+function clkShort(t){const h=nyParts(t).hh;return (h%12||12)+(h<12?'a':'p');}
+function heaviestStretch(storm){
+ if(!storm||!storm.slices||!storm.slices.length)return'';
+ let best=null;
+ storm.slices.forEach(sl=>{
+  const hrs=Math.max(0.25,(sl.t1-sl.t0)/36e5),rate=sl.snow/hrs;
+  if(!best||sl.snow>best.snow+1e-9||(Math.abs(sl.snow-best.snow)<1e-9&&rate>best.rate))best={t0:sl.t0,t1:sl.t1,snow:sl.snow,rate,hrs};
+ });
+ if(!best||best.snow<1)return'';
+ const rate=best.rate>=0.95?Math.round(best.rate):Math.round(best.rate*10)/10;
+ const rateTxt=rate>=0.3?'~'+rate+'"/hr':'';
+ return ['heaviest',nyParts(best.t0).wd+' '+clkShort(best.t0)+'–'+clkShort(best.t1),rateTxt].filter(Boolean).join(', ').replace('heaviest, ','heaviest ');
+}
+function pickStorms(storms){
+ const list=(storms||[]).slice().sort((a,b)=>b.snow-a.snow||a.t0-b.t0);
+ return{primary:list[0]||null,second:list[1]&&list[1].snow>=SNOW_DAY?list[1]:null};
+}
+function snowBannerModel(fc,now){
+ now=now??Date.now();
+ const t1=now+EIGHT_DAY,total=snowAmt(fc,now,t1);
+ if(!(total>=SNOW_BANNER))return null;
+ const storms=snowStorms(fc,now,t1),picked=pickStorms(storms);
+ const storm=picked.primary||{t0:now,t1,snow:total,slices:snowSlices(fc,now,t1)};
+ const inches=storm.snow>=SNOW_TRACE?storm.snow:total;
+ return{
+  total,storm,second:picked.second,
+  amount:'❄️ '+fmtSnowIn(inches)+' snow',
+  window:stormWindow(fc,storm),
+  heaviest:heaviestStretch(storm),
+  extra:picked.second?'+ '+fmtSnowIn(picked.second.snow)+' '+nyParts(picked.second.t0).wd:''
+ };
+}
+window.LPPrecip={splitRainSnow,precipSlice,precipBars,precipTotals,fmtPrecipTotals,overlapMm,inOf,fmtRain,fmtSnow,fmtSnowIn,snowAmt,snowStorms,snowCumulative,snowDayTotals,snowHalfTotals,stormWindow,heaviestStretch,pickStorms,snowBannerModel,snowSlices};
 function mixedPrecip(p,rain,snow){
  const t=String(p?.shortForecast||'')+' '+String(p?.detailedForecast||'');
  if(snow>=0.1&&rain>=0.1&&/rain|shower|drizzle|thunder/i.test(t)&&/snow|sleet|wintry|ice/i.test(t))return true;
@@ -396,11 +519,19 @@ function hourAmtTxt(hs){
  const t0=hs,t1=hourEnd(hs);
  const qpf=inOf(overlapMm(lastFc.qpf,t0,t1)),snow=inOf(overlapMm(lastFc.snow,t0,t1)),ice=inOf(overlapMm(lastFc.ice,t0,t1));
  const sl=splitRainSnow(qpf,snow);
+ const now=window.LPAxis?LPAxis.range().now:Date.now();
+ const soFar=t1>now?precipTotals(lastFc,now,Math.max(t1,now)):{rain:0,snow:0};
  const bits=[];
- if(sl.rain>=0.01)bits.push(fmtRain(sl.rain)||'<0.1"');
- if(snow>=0.05)bits.push('❄️ '+(fmtSnow(snow)||'<0.1"'));
+ if(sl.rain>=0.01){
+  bits.push((fmtRain(sl.rain)||'<0.1"')+' this hour');
+  if(soFar.rain>=0.01)bits.push((fmtRain(soFar.rain)||'<0.1"')+' so far');
+ }
+ if(snow>=0.05){
+  bits.push('❄️ '+(fmtSnow(snow)||'<0.1"')+' this hour');
+  if(soFar.snow>=0.1)bits.push((fmtSnowIn(soFar.snow)||fmtSnow(soFar.snow))+' so far');
+ }
  if(ice>0.01)bits.push((ice<0.1?'<0.1"':ice.toFixed(2)+'"')+' ice');
- return bits.join(' ');
+ return bits.join(' · ');
 }
 function tempReadHTML(hour){
  const kind=hour.kind==='measured'?'measured':'forecast';
@@ -469,15 +600,16 @@ function ensurePrecip(){
  }
  return el;
 }
-function precipChartSVG(fc,rg,bars,rainMax,snowMax){
+function precipChartSVG(fc,rg,bars,rainMax,snowMax,cum,storm){
  const A=window.LPAxis,W=A.W,L=A.L,R=A.R;
- const Hs=78,Ts=16,Bs=10,yb=Hs-Bs,ph=yb-Ts;
+ const Hs=storm?156:78,Ts=storm?22:16,Bs=storm?14:10,yb=Hs-Bs,ph=yb-Ts;
  const x=t=>A.x(t,rg),xn=x(rg.now);
+ const ys=v=>yb-Math.max(0,v)/snowMax*ph;
  let s=`<rect class="plotbox" x="${L}" y="${Ts}" width="${W-L-R}" height="${ph}" fill="none"/>`;
  s+=`<rect class="pastshade" x="${L}" y="${Ts}" width="${Math.max(0,xn-L).toFixed(1)}" height="${ph}" fill="rgba(255,255,255,0.10)"/>`;
  s+=A.grid(rg).replace(new RegExp(`y1="${A.T}" y2="${A.H-A.B}"`,'g'),`y1="${Ts}" y2="${yb}"`);
- s+=`<text x="${L-4}" y="${Ts-4}" fill="#9fd3ff" font-size="8" text-anchor="end">${rainMax.toFixed(2)}"</text>`;
- s+=`<text x="${W-R+3}" y="${Ts-4}" fill="#e8f4ff" font-size="8">${snowMax.toFixed(1)}"</text>`;
+ s+=`<text x="${L-4}" y="${Ts-4}" fill="#9fd3ff" font-size="${storm?9:8}" text-anchor="end">${rainMax.toFixed(2)}"</text>`;
+ s+=`<text x="${W-R+3}" y="${Ts-4}" fill="#e8f4ff" font-size="${storm?9:8}">${snowMax.toFixed(1)}"</text>`;
  s+=`<text x="${L-4}" y="${yb+1}" fill="#9fd3ff" font-size="7" text-anchor="end">rain</text>`;
  s+=`<text x="${W-R+3}" y="${yb+1}" fill="#e8f4ff" font-size="7">snow</text>`;
  bars.forEach(b=>{
@@ -491,18 +623,72 @@ function precipChartSVG(fc,rg,bars,rainMax,snowMax){
   }
   if(b.snow>=0.1){
    const bh=Math.max(2.4,b.snow/snowMax*ph),sx=both?x0+rw+gap:x0;
-   s+=`<rect class="psbar" x="${sx.toFixed(1)}" y="${(yb-bh).toFixed(1)}" width="${rw.toFixed(1)}" height="${bh.toFixed(1)}" fill="#e8f4ff"/>`;
+   s+=`<rect class="psbar" x="${sx.toFixed(1)}" y="${(yb-bh).toFixed(1)}" width="${rw.toFixed(1)}" height="${bh.toFixed(1)}" fill="#e8f4ff" fill-opacity="${cum&&cum.total>=0.1?0.55:1}"/>`;
   }
  });
+ if(cum&&cum.pts&&cum.pts.length>1&&cum.total>=0.1){
+  const vis=cum.pts.filter(p=>p.t>=rg.now-1&&p.t<=rg.t1+1);
+  if(vis.length>1){
+   const line=vis.map(p=>`${x(p.t).toFixed(1)},${ys(p.v).toFixed(1)}`);
+   const x0=x(vis[0].t),x1=x(vis[vis.length-1].t);
+   s+=`<polygon class="pcarea" points="${x0.toFixed(1)},${yb} ${line.join(' ')} ${x1.toFixed(1)},${yb}" fill="rgba(232,244,255,0.22)"/>`;
+   s+=`<polyline class="pcline" points="${line.join(' ')}" fill="none" stroke="#ffffff" stroke-width="${storm?2.6:2}" stroke-linejoin="round" stroke-linecap="round"/>`;
+   let end=vis[vis.length-1];
+   for(const p of vis){if(p.v>=cum.total-1e-6){end=p;break;}}
+   const lab=fmtSnowIn(cum.total)||fmtSnow(cum.total);
+   const xx=Math.min(W-R-4,Math.max(L+10,x(end.t)));
+   let yy=ys(end.v)-(storm?10:7);if(yy<Ts+14)yy=Math.min(yb-4,ys(end.v)+16);
+   const anc=xx>W-R-28?'end':xx<L+28?'start':'middle';
+   s+=`<text class="pctot" x="${xx.toFixed(1)}" y="${yy.toFixed(1)}" fill="#fff" font-size="${storm?16:12}" font-weight="800" text-anchor="${anc}">${lab}</text>`;
+  }
+ }
  s+=`<line x1="${L}" x2="${W-R}" y1="${yb}" y2="${yb}" stroke="#ffffff3a" stroke-width="1"/>`;
  s+=`<line class="nowline" x1="${xn.toFixed(1)}" x2="${xn.toFixed(1)}" y1="2" y2="${yb}" stroke="#f4f8ff" stroke-width="1.25" stroke-dasharray="3 2.5"/>`;
- const aria='Forecast precipitation amounts on the same clock as the temperature chart. Blue bars are rain in inches of water. White bars are snow in inches of snow depth.';
+ const aria='Forecast precipitation amounts on the same clock as the temperature chart. Blue bars are rain in inches of water. White bars are snow in inches of snow depth. The white line is the running snow total.';
  return `<svg class="axis" viewBox="0 0 ${W} ${Hs}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${aria}">${s}</svg>`;
+}
+function dayTotalHTML(rows,rg){
+ const A=window.LPAxis;if(!A||!rows||!rows.length)return'';
+ const placed=[];
+ rows.forEach(r=>{
+  const xx=A.x(Math.min(rg.t1,Math.max(rg.now,r.mid)),rg);
+  const w=Math.max(28,String(r.label).length*5.4);
+  let row=0;
+  while(placed.some(p=>p.row===row&&Math.abs(p.xx-xx)<(p.w+w)/2+4))row++;
+  placed.push({xx,w,row,label:r.label});
+ });
+ const maxRow=placed.reduce((m,p)=>Math.max(m,p.row),0);
+ dayTotalHTML.rows=maxRow+1;
+ return placed.map(p=>{
+  const pct=(p.xx/A.W*100).toFixed(2);
+  const top=p.row*14;
+  return `<span style="left:${pct}%;top:${top}px">${p.label}</span>`;
+ }).join('');
+}
+function renderSnowBanner(fc){
+ const el=$('snowban');if(!el)return;
+ const model=snowBannerModel(fc||lastFc,window.LPAxis?LPAxis.range().now:Date.now());
+ if(!model){el.hidden=true;el.innerHTML='';el.removeAttribute('aria-label');return;}
+ el.hidden=false;
+ el.innerHTML=`<span class="sbn">${model.amount}</span>`+
+  (model.window?`<span class="sbw">${esc(model.window)}</span>`:'')+
+  (model.heaviest?`<span class="sbh">${esc(model.heaviest)}</span>`:'')+
+  (model.extra?`<span class="sb2">${esc(model.extra)}</span>`:'');
+ el.setAttribute('aria-label',model.amount+(model.window?', '+model.window:'')+'. Show snow chart.');
+}
+window.renderSnowBanner=renderSnowBanner;
+function bindSnowBanner(){
+ const el=$('snowban');if(!el||el.dataset.bound)return;
+ el.dataset.bound='1';
+ el.addEventListener('click',()=>{
+  const dest=$('pchart')||$('outlook');
+  if(dest)dest.scrollIntoView({behavior:'smooth',block:'center'});
+ });
 }
 function ensurePrecipInspect(){
  if($('pinspect'))return;
  const hint=(window.LPScrub&&LPScrub.HINT)||'Drag sideways or hover for an hour.';
- $('pchart').innerHTML='<div class="phd" id="ptot"></div><div class="winspect" id="pinspect"><div id="psvg"></div><div class="wcross" id="pcross" hidden></div></div><div class="wread pread" id="pread" role="status">'+hint+'</div><div class="lg" id="plg"></div><details class="phow"><summary>How this works</summary><p>Snow depth comes from NWS\'s snow-to-liquid ratio (~10:1 typical).</p></details>';
+ $('pchart').innerHTML='<div class="phd" id="ptot"></div><div class="winspect" id="pinspect"><div id="psvg"></div><div class="wcross" id="pcross" hidden></div></div><div class="pdays" id="pdays"></div><div class="wread pread" id="pread" role="status">'+hint+'</div><div class="lg" id="plg"></div><details class="phow"><summary>How this works</summary><p>Snow depth comes from NWS\'s snow-to-liquid ratio (~10:1 typical).</p></details>';
  if(window.LPScrub){
   LPScrub.register('precip',{
    svg(){return $('psvg')&&$('psvg').querySelector('svg');},
@@ -522,23 +708,41 @@ function drawPrecip(fc){
  const tot=precipTotals(fc,rg.now,totEnd);
  const bars=precipBars(fc,rg);
  if(!(tot.rain>=0.01)&&!(tot.snow>=0.1)&&!bars.length){
+  el.classList.remove('storm');
   el.innerHTML='<div class="pnone">No rain or snow forecast</div>';
   return;
  }
  const rainMax=niceMax(Math.max(0,...bars.map(b=>b.rain),tot.rain),0.25,0.05);
- const snowMax=niceMax(Math.max(0,...bars.map(b=>b.snow),tot.snow),2,0.5);
+ const cum=snowCumulative(fc,rg.now,totEnd);
+ const snowMax=niceMax(Math.max(0,...bars.map(b=>b.snow),tot.snow,cum.total),2,0.5);
+ const storm=tot.snow>=SNOW_BANNER;
  const label=rg.mode==='48h'?'Next 24 h':'8 day';
  ensurePrecipInspect();
- $('ptot').textContent=fmtPrecipTotals(tot.rain,tot.snow,label)||'Precipitation amounts';
- $('psvg').innerHTML=precipChartSVG(fc,rg,bars,rainMax,snowMax);
- $('plg').innerHTML='<span><i class="pr"></i>Rain, inches of water</span><span><i class="ps"></i>Snow, inches of snow</span>';
+ el.classList.toggle('storm',storm);
+ if(storm){
+  const span=rg.mode==='48h'?'24 h':'8 days';
+  let hd='Snow next '+span+': '+(fmtSnowIn(tot.snow)||fmtSnow(tot.snow));
+  if(tot.rain>=0.01)hd+=' · '+(fmtRain(tot.rain)||'<0.1"')+' rain';
+  $('ptot').textContent=hd;
+ }else $('ptot').textContent=fmtPrecipTotals(tot.rain,tot.snow,label)||'Precipitation amounts';
+ $('psvg').innerHTML=precipChartSVG(fc,rg,bars,rainMax,snowMax,cum,storm);
+ const days=$('pdays');
+ if(days){
+  const rows=tot.snow>=SNOW_DAY?(rg.mode==='48h'?snowHalfTotals(fc,rg.now):snowDayTotals(fc,rg.now,totEnd)):[];
+  days.innerHTML=dayTotalHTML(rows,rg);
+  days.classList.toggle('two',(dayTotalHTML.rows||1)>1);
+  days.hidden=!rows.length;
+ }
+ $('plg').innerHTML='<span><i class="pr"></i>Rain, inches of water</span><span><i class="ps"></i>Snow, inches of snow</span>'+(cum.total>=0.1?'<span><i class="pc"></i>Snow total</span>':'');
  if(window.LPScrub)LPScrub.restore();
 }
-window.redrawForecastChart=function(){if(lastFc){drawChart(lastFc);}};
+window.redrawForecastChart=function(){if(lastFc){drawChart(lastFc);renderSnowBanner(lastFc);}};
 function render(fc,stale){lastFc=fc;window.LPForecast=fc;try{window.renderSummary&&renderSummary(fc);}catch(e){}
  window.renderNext12&&renderNext12(fc.hourly,fc.gridT);
  renderN12Amt(fc);
  renderAlerts(fc.alerts);
+ bindSnowBanner();
+ renderSnowBanner(fc);
  if(window.LPAxis){if(fc.hourly&&fc.hourly.length)LPAxis.setForecastEnd(Date.parse(fc.hourly[fc.hourly.length-1].startTime));LPAxis.syncNow();}
  window.renderWindFc&&renderWindFc(fc.hourly);
  $('days').innerHTML=days(fc.daily);drawChart(fc);

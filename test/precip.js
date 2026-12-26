@@ -244,8 +244,10 @@ async function checkPage(urlPath, name) {
     if (!live.empty && live.nowP == null) fail(`${name}: precip strip missing now line`);
     else if (!live.empty && Math.abs(live.nowP - live.nowT) > 1) fail(`${name}: precip now line off by ${Math.abs(live.nowP - live.nowT)}`);
     else ok(`${name}: live strip is ${live.empty ? 'collapsed' : 'aligned with the temp now line'}`);
-    if (!live.empty && (live.h < 50 || live.h > 90)) fail(`${name}: strip height ${live.h} px is outside 50-90`);
-    else if (!live.empty) ok(`${name}: strip height ${live.h.toFixed(1)} px`);
+    const liveStorm = /Snow next/.test(live.tot);
+    if (!live.empty && liveStorm && (live.h < 110 || live.h > 180)) fail(`${name}: storm strip height ${live.h} px is outside 110-180`);
+    else if (!live.empty && !liveStorm && (live.h < 50 || live.h > 90)) fail(`${name}: strip height ${live.h} px is outside 50-90`);
+    else if (!live.empty) ok(`${name}: strip height ${live.h.toFixed(1)} px${liveStorm ? ' (storm)' : ''}`);
 
     await evaluate(cdp, `(() => {
       const fc = window.LPForecast;
@@ -283,12 +285,19 @@ async function checkPage(urlPath, name) {
       const tot = document.querySelector('#ptot').textContent;
       const legend = document.querySelector('#plg').textContent.replace(/\\s+/g, ' ').trim();
       const how = document.querySelector('#pchart .phow')?.textContent || '';
-      return {rain, snow, tot, legend, how};
+      const cum = !!document.querySelector('#pchart polyline.pcline');
+      const days = document.querySelector('#pdays')?.textContent || '';
+      const h = document.querySelector('#pchart svg.axis')?.getBoundingClientRect().height || 0;
+      return {rain, snow, tot, legend, how, cum, days, h};
     })()`);
     if (!(mocked.rain > 0 && mocked.snow > 0)) fail(`${name}: mocked mixed/snow bars rain=${mocked.rain} snow=${mocked.snow}`);
     else ok(`${name}: mocked forecast draws rain and snow bars`);
-    if (!/rain/.test(mocked.tot) || !/snow/.test(mocked.tot)) fail(`${name}: mocked totals ${JSON.stringify(mocked.tot)}`);
+    if (!/rain/i.test(mocked.tot) || !/snow/i.test(mocked.tot)) fail(`${name}: mocked totals ${JSON.stringify(mocked.tot)}`);
     else ok(`${name}: mocked totals mention rain and snow`);
+    if (!mocked.cum) fail(`${name}: mocked snow is missing the cumulative line`);
+    else ok(`${name}: mocked snow draws a cumulative total line`);
+    if (/Snow next/.test(mocked.tot) && (mocked.h < 110 || mocked.h > 180)) fail(`${name}: mocked storm strip height ${mocked.h}`);
+    else if (/Snow next/.test(mocked.tot)) ok(`${name}: mocked storm strip is taller (${mocked.h.toFixed(1)} px)`);
     if (!/Rain, inches of water/.test(mocked.legend) || !/Snow, inches of snow/.test(mocked.legend)) fail(`${name}: legend ${JSON.stringify(mocked.legend)}`);
     else ok(`${name}: legend names rain water and snow depth`);
     if (!/snow-to-liquid ratio/.test(mocked.how)) fail(`${name}: how-this-works ${JSON.stringify(mocked.how)}`);
@@ -299,7 +308,8 @@ async function checkPage(urlPath, name) {
     const hourAmt = await evaluate(cdp, `(() => {
       const A = LPAxis, rg = A.range();
       const futPx = A.x(rg.now, rg) + 0.55 * (A.W - A.R - A.x(rg.now, rg));
-      const hour = LPScrub.snapHour(A.x(rg.now + 7 * 36e5, rg), rg);
+      const snowHour = (window.LPForecast.snow || []).map(b => b.t + 2 * 36e5).find(t => t > rg.now + 36e5) || (rg.now + 2 * 36e5);
+      const hour = LPScrub.snapHour(A.x(snowHour, rg), rg);
       LPScrub.place(hour);
       return {kind: hour.kind, tread: document.querySelector('#tread').innerText, px: document.querySelector('#pcross') && !document.querySelector('#pcross').hidden};
     })()`);
@@ -309,6 +319,8 @@ async function checkPage(urlPath, name) {
     if (name === 'lp') {
       if (!/❄️/.test(hourAmt.tread)) fail(`${name}: temp readout missing snow amount ${JSON.stringify(hourAmt.tread)}`);
       else ok(`${name}: temp readout shows snow as ❄️ inches`);
+      if (!/so far/.test(hourAmt.tread) && !/this hour/.test(hourAmt.tread)) fail(`${name}: temp readout missing running snow ${JSON.stringify(hourAmt.tread)}`);
+      else ok(`${name}: temp readout includes hour snow and running total`);
     } else if (!/❄️/.test(hourAmt.tread) && !/0\.\d+"/.test(hourAmt.tread) && !/<0\.1"/.test(hourAmt.tread)) {
       fail(`${name}: temp readout missing amount ${JSON.stringify(hourAmt.tread)}`);
     } else ok(`${name}: temp readout includes a rain or snow amount`);
