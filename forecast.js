@@ -244,7 +244,16 @@ function snowBannerModel(fc,now){
   extra:picked.second?'+ '+fmtSnowIn(picked.second.snow)+' '+nyParts(picked.second.t0).wd:''
  };
 }
-window.LPPrecip={splitRainSnow,precipSlice,precipBars,precipTotals,fmtPrecipTotals,overlapMm,inOf,fmtRain,fmtSnow,fmtSnowIn,snowAmt,snowStorms,snowCumulative,snowDayTotals,snowHalfTotals,stormWindow,heaviestStretch,pickStorms,snowBannerModel,snowSlices};
+function precipType(h){
+ const snow=Math.max(0,+(h&&h.snow)||0),rain=Math.max(0,+(h&&h.rain)||0);
+ const temp=h&&h.temp,txt=String(h&&h.shortForecast||'').toLowerCase();
+ if((snow>0&&rain>0)||/sleet|freezing rain|wintry mix|rain and snow|snow and rain/.test(txt))return'mix';
+ if(snow>0||/snow|flurr|blizzard/.test(txt))return'snow';
+ const liquid=/rain|shower|drizzle|thunder/.test(txt)&&!/snow|flurr|sleet|ice|wintry|blizzard/.test(txt);
+ if(temp!=null&&isFinite(+temp)&&+temp<=32&&!liquid)return'snow';
+ return'rain';
+}
+window.LPPrecip={splitRainSnow,precipSlice,precipBars,precipTotals,fmtPrecipTotals,overlapMm,inOf,fmtRain,fmtSnow,fmtSnowIn,snowAmt,snowStorms,snowCumulative,snowDayTotals,snowHalfTotals,stormWindow,heaviestStretch,pickStorms,snowBannerModel,snowSlices,precipType};
 function mixedPrecip(p,rain,snow){
  const t=String(p?.shortForecast||'')+' '+String(p?.detailedForecast||'');
  if(snow>=0.1&&rain>=0.1&&/rain|shower|drizzle|thunder/i.test(t)&&/snow|sleet|wintry|ice/i.test(t))return true;
@@ -459,10 +468,10 @@ function chart(hr){
   s+=pill(xx-3,below?yy+16:yy-8,Math.round(lo.v)+'°','#5ff2ff',9,'end');
  }
  s+=A.front(rg);
- const aria='Temperature, rain and cloud on a shared clock from 24 hours ago through the NWS forecast. Cyan is measured at '+PLACE+', gold is the NWS forecast, including earlier hours left of now, and the dashed line is now.';
+ const aria='Temperature, precipitation and cloud on a shared clock from 24 hours ago through the NWS forecast. Cyan is measured at '+PLACE+', gold is the NWS forecast, including earlier hours left of now, and the dashed line is now.';
  return `<svg class="axis" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${aria}"><defs><linearGradient id="tgf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd16655"/><stop offset="1" stop-color="#ffd16600"/></linearGradient><linearGradient id="tgm" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ff2ff40"/><stop offset="1" stop-color="#5ff2ff00"/></linearGradient></defs>${s}</svg>`;}
 function legend(fc){const obs=(window.LPTempObs||[]).length;
- return `<div class="lg">${obs?'<span><i class="ob"></i>Measured °F</span>':''}<span><i class="tp"></i>Forecast °F</span><span><i class="fz"></i>Freezing</span><span><i class="rn"></i>Rain %</span>${fc.hasSky?'<span><i class="cd"></i>Cloud %</span>':''}</div>`;}
+ return `<div class="lg">${obs?'<span><i class="ob"></i>Measured °F</span>':''}<span><i class="tp"></i>Forecast °F</span><span><i class="fz"></i>Freezing</span><span><i class="rn"></i>Precip %</span>${fc.hasSky?'<span><i class="cd"></i>Cloud %</span>':''}</div>`;}
 function precipMm(t0,t1){
  const pts=(window.LPPrecipObs||[]).filter(o=>o&&o.v!=null&&isFinite(o.v)&&o.t>=t0-36e5&&o.t<=t1+6e4).sort((a,b)=>a.t-b.t);
  if(pts.length<2)return null;
@@ -533,6 +542,17 @@ function hourAmtTxt(hs){
  if(ice>0.01)bits.push((ice<0.1?'<0.1"':ice.toFixed(2)+'"')+' ice');
  return bits.join(' · ');
 }
+function hourPrecipType(hs,h){
+ let rain=0,snow=0;
+ if(lastFc){
+  const t0=hs,t1=hourEnd(hs);
+  const qpf=inOf(overlapMm(lastFc.qpf,t0,t1));
+  snow=inOf(overlapMm(lastFc.snow,t0,t1));
+  rain=splitRainSnow(qpf,snow).rain;
+  if(rain<0.01)rain=0;
+ }
+ return precipType({snow,rain,temp:h&&h.temperature,shortForecast:h&&h.shortForecast});
+}
 function tempReadHTML(hour){
  const kind=hour.kind==='measured'?'measured':'forecast';
  const label=hourLabel(hour.t);
@@ -543,12 +563,12 @@ function tempReadHTML(hour){
  }
  const h=forecastHour(hour.t);
  const tf=h&&h.temperature!=null&&isFinite(h.temperature)?Math.round(h.temperature)+'°':null;
- const rain=h&&h.probabilityOfPrecipitation&&h.probabilityOfPrecipitation.value!=null?h.probabilityOfPrecipitation.value:null;
+ const pop=h&&h.probabilityOfPrecipitation&&h.probabilityOfPrecipitation.value!=null?h.probabilityOfPrecipitation.value:null;
  const cloud=h&&h.sky!=null&&isFinite(h.sky)?Math.round(h.sky):null;
  const amt=hourAmtTxt(hour.t);
  const bits=[];
  if(tf!=null)bits.push(`<span>${tf}</span>`);
- if(rain!=null)bits.push(`<span>${rain}% rain</span>`);
+ if(pop!=null)bits.push(`<span>${pop}% ${hourPrecipType(hour.t,h)}</span>`);
  if(cloud!=null)bits.push(`<span>${cloud}% cloud</span>`);
  if(amt)bits.push(`<span>${amt}</span>`);
  if(!bits.length)bits.push('<span>—</span>');
