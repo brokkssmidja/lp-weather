@@ -160,6 +160,76 @@ function snowCumulative(fc,t0,t1){
  if(pts[pts.length-1].t<t1)pts.push({t:t1,v:acc});
  return{pts,total:acc};
 }
+// NYS Mesonet snow depth is meters in both the latest GeoJSON and timeseries2
+// (timeseries2 stores hundredths of a meter with scale_factor 0.01).
+const SNOW_M_IN=1/0.0254;
+function snowMetersToIn(m){
+ if(m==null||m===''||!isFinite(+m)||+m<0)return null;
+ return +m*SNOW_M_IN;
+}
+function snowDepthStation(){return typeof document!=='undefined'&&!!document.getElementById('snow');}
+function snowDepthNow(){
+ if(!snowDepthStation())return null;
+ const n=typeof window!=='undefined'?window.LPSnowNow:null;
+ if(n&&n.inches!=null&&isFinite(+n.inches)&&+n.inches>=0)return +n.inches;
+ const pts=(typeof window!=='undefined'&&window.LPSnowDepthObs)||[];
+ for(let i=pts.length-1;i>=0;i--)if(pts[i]&&pts[i].v!=null&&isFinite(+pts[i].v)&&+pts[i].v>=0)return +pts[i].v;
+ return null;
+}
+function localHourStartSnow(t){
+ const p=new Intl.DateTimeFormat('en-US',{timeZone:TZ,hourCycle:'h23',minute:'2-digit',second:'2-digit'}).formatToParts(new Date(t));
+ const n=ty=>+(p.find(x=>x.type===ty)?.value||0);
+ return t-n('minute')*60000-n('second')*1000-(t%1000);
+}
+function hourlySnowDepth(pts){
+ const buckets=new Map();
+ (pts||[]).forEach(p=>{
+  if(!p||p.v==null||!isFinite(+p.v)||+p.v<0||!isFinite(p.t))return;
+  const h=localHourStartSnow(p.t),prev=buckets.get(h);
+  if(!prev||p.t>=prev.sample)buckets.set(h,{t:h,v:+p.v,sample:p.t});
+ });
+ return [...buckets.values()].sort((a,b)=>a.t-b.t).map(p=>({t:p.t,v:p.v}));
+}
+function snowDepthAt(hs){
+ const pts=((typeof window!=='undefined'&&window.LPSnowDepthObs)||[]).filter(p=>p&&p.v!=null&&isFinite(+p.v));
+ if(!pts.length)return snowDepthNow();
+ const he=hs+36e5,inHour=pts.filter(p=>p.t>=hs&&p.t<he);
+ if(inHour.length)return +inHour[inHour.length-1].v;
+ let best=null,bd=1e15,mid=hs+18e5;
+ pts.forEach(p=>{const d=Math.abs(p.t-mid);if(d<bd){bd=d;best=+p.v;}});
+ if(best!=null&&bd<=2*36e5)return best;
+ return snowDepthNow();
+}
+function snowDepthCumulative(fc,t0,t1,base){
+ const cum=snowCumulative(fc,t0,t1),b=Math.max(0,+base||0);
+ return{pts:cum.pts.map(p=>({t:p.t,v:p.v+b})),total:cum.total+b,added:cum.total};
+}
+function fmtDepthIn(inches){
+ if(inches==null||!isFinite(+inches)||+inches<0)return'';
+ return (Math.round(+inches*10)/10).toFixed(1)+'"';
+}
+function snowGroundHeader(depth,snow,rain,span){
+ const d=fmtDepthIn(depth);if(!d)return'';
+ let s='On the ground '+d;
+ if(snow>=0.1)s+=' · +'+(fmtSnowIn(snow)||fmtSnow(snow)||'0.1"')+' new in '+span;
+ if(rain>=0.01)s+=' · '+(fmtRain(rain)||'<0.1"')+' rain';
+ return s;
+}
+function snowHourRead(kind,hs,fc,now){
+ const depth=snowDepthNow();
+ if(depth==null)return'';
+ if(kind!=='forecast'){
+  const v=snowDepthAt(hs);
+  return v==null?'':fmtDepthIn(v)+' on ground';
+ }
+ const added=fc?snowAmt(fc,now,hs+36e5):0;
+ const neu=fc?snowAmt(fc,hs,hs+36e5):0;
+ const ground=fmtDepthIn(depth+added);
+ const bits=[];
+ if(neu>=0.05)bits.push((fmtSnow(neu)||fmtSnowIn(neu)||'<0.1"')+' new this hour');
+ if(ground)bits.push('~'+ground+' on ground');
+ return bits.join(' · ');
+}
 function nyParts(t){
  const p=new Intl.DateTimeFormat('en-US',{timeZone:TZ,weekday:'short',hour:'numeric',hourCycle:'h23',minute:'2-digit',second:'2-digit'}).formatToParts(new Date(t));
  const n=ty=>p.find(x=>x.type===ty)?.value;
@@ -253,7 +323,7 @@ function precipType(h){
  if(temp!=null&&isFinite(+temp)&&+temp<=32&&!liquid)return'snow';
  return'rain';
 }
-window.LPPrecip={splitRainSnow,precipSlice,precipBars,precipTotals,fmtPrecipTotals,overlapMm,inOf,fmtRain,fmtSnow,fmtSnowIn,snowAmt,snowStorms,snowCumulative,snowDayTotals,snowHalfTotals,stormWindow,heaviestStretch,pickStorms,snowBannerModel,snowSlices,precipType};
+window.LPPrecip={splitRainSnow,precipSlice,precipBars,precipTotals,fmtPrecipTotals,overlapMm,inOf,fmtRain,fmtSnow,fmtSnowIn,snowAmt,snowStorms,snowCumulative,snowDayTotals,snowHalfTotals,stormWindow,heaviestStretch,pickStorms,snowBannerModel,snowSlices,precipType,snowMetersToIn,hourlySnowDepth,snowDepthCumulative,snowGroundHeader,fmtDepthIn,snowHourRead,snowDepthNow,snowDepthStation};
 function mixedPrecip(p,rain,snow){
  const t=String(p?.shortForecast||'')+' '+String(p?.detailedForecast||'');
  if(snow>=0.1&&rain>=0.1&&/rain|shower|drizzle|thunder/i.test(t)&&/snow|sleet|wintry|ice/i.test(t))return true;
@@ -535,7 +605,9 @@ function hourAmtTxt(hs){
   bits.push((fmtRain(sl.rain)||'<0.1"')+' this hour');
   if(soFar.rain>=0.01)bits.push((fmtRain(soFar.rain)||'<0.1"')+' so far');
  }
- if(snow>=0.05){
+ const ground=snowHourRead('forecast',hs,lastFc,now);
+ if(ground)bits.push(ground);
+ else if(snow>=0.05){
   bits.push('❄️ '+(fmtSnow(snow)||'<0.1"')+' this hour');
   if(soFar.snow>=0.1)bits.push((fmtSnowIn(soFar.snow)||fmtSnow(soFar.snow))+' so far');
  }
@@ -558,7 +630,10 @@ function tempReadHTML(hour){
  const label=hourLabel(hour.t);
  if(kind==='measured'){
   const tf=measuredTemp(hour.t);
-  const bits=tf==null?['<span>—</span>']:[`<span>${Math.round(tf)}°</span>`];
+  const bits=tf==null?[]:[`<span>${Math.round(tf)}°</span>`];
+  const ground=snowHourRead('measured',hour.t,lastFc,window.LPAxis?LPAxis.range().now:Date.now());
+  if(ground)bits.push(`<span>${ground}</span>`);
+  if(!bits.length)bits.push('<span>—</span>');
   return `<span class="ln"><b>${label}</b><span class="k">${kind}</span></span><span class="ln">${bits.join('')}</span>`;
  }
  const h=forecastHour(hour.t);
@@ -606,9 +681,15 @@ function niceMax(v,floor,step){
 }
 function precipReadHTML(hour){
  const label=hourLabel(hour.t);
- if(hour.kind!=='forecast')return `<span class="ln"><b>${label}</b><span class="k">measured</span></span><span class="ln"><span>forecast amounts start at now</span></span>`;
+ const now=window.LPAxis?LPAxis.range().now:Date.now();
+ const ground=snowHourRead(hour.kind,hour.t,lastFc,now);
+ if(hour.kind!=='forecast'){
+  const txt=ground||'forecast amounts start at now';
+  return `<span class="ln"><b>${label}</b><span class="k">measured</span></span><span class="ln"><span>${txt}</span></span>`;
+ }
  const amt=hourAmtTxt(hour.t);
- return `<span class="ln"><b>${label}</b><span class="k">forecast</span></span><span class="ln"><span>${amt||'no rain or snow'}</span></span>`;
+ const txt=ground||amt||'no rain or snow';
+ return `<span class="ln"><b>${label}</b><span class="k">forecast</span></span><span class="ln"><span>${txt}</span></span>`;
 }
 function ensurePrecip(){
  const chartEl=$('chart');if(!chartEl)return null;
@@ -620,16 +701,19 @@ function ensurePrecip(){
  }
  return el;
 }
-function precipChartSVG(fc,rg,bars,rainMax,snowMax,cum,storm){
+function precipChartSVG(fc,rg,bars,rainMax,snowMax,cum,storm,ground){
  const A=window.LPAxis,W=A.W,L=A.L,R=A.R;
- const Hs=storm?156:78,Ts=storm?22:16,Bs=storm?14:10,yb=Hs-Bs,ph=yb-Ts;
+ const tall=storm||!!ground;
+ const Hs=tall?156:78,Ts=tall?22:16,Bs=tall?14:10,yb=Hs-Bs,ph=yb-Ts;
  const x=t=>A.x(t,rg),xn=x(rg.now);
  const ys=v=>yb-Math.max(0,v)/snowMax*ph;
+ const barMax=ground&&ground.barMax?ground.barMax:snowMax;
+ const barPh=ground?ph*0.34:ph;
  let s=`<rect class="plotbox" x="${L}" y="${Ts}" width="${W-L-R}" height="${ph}" fill="none"/>`;
  s+=`<rect class="pastshade" x="${L}" y="${Ts}" width="${Math.max(0,xn-L).toFixed(1)}" height="${ph}" fill="rgba(255,255,255,0.10)"/>`;
  s+=A.grid(rg).replace(new RegExp(`y1="${A.T}" y2="${A.H-A.B}"`,'g'),`y1="${Ts}" y2="${yb}"`);
- s+=`<text x="${L-4}" y="${Ts-4}" fill="#9fd3ff" font-size="${storm?9:8}" text-anchor="end">${rainMax.toFixed(2)}"</text>`;
- s+=`<text x="${W-R+3}" y="${Ts-4}" fill="#e8f4ff" font-size="${storm?9:8}">${snowMax.toFixed(1)}"</text>`;
+ s+=`<text x="${L-4}" y="${Ts-4}" fill="#9fd3ff" font-size="${tall?9:8}" text-anchor="end">${rainMax.toFixed(2)}"</text>`;
+ s+=`<text x="${W-R+3}" y="${Ts-4}" fill="#e8f4ff" font-size="${tall?9:8}">${snowMax.toFixed(1)}"</text>`;
  s+=`<text x="${L-4}" y="${yb+1}" fill="#9fd3ff" font-size="7" text-anchor="end">rain</text>`;
  s+=`<text x="${W-R+3}" y="${yb+1}" fill="#e8f4ff" font-size="7">snow</text>`;
  bars.forEach(b=>{
@@ -638,33 +722,49 @@ function precipChartSVG(fc,rg,bars,rainMax,snowMax,cum,storm){
   const both=b.rain>=0.01&&b.snow>=0.1,gap=both?Math.min(1.1,w*0.12):0;
   const rw=both?(w-gap)/2:w;
   if(b.rain>=0.01){
-   const bh=Math.max(2.4,b.rain/rainMax*ph);
+   const bh=Math.max(2.4,b.rain/rainMax*(ground?barPh:ph));
    s+=`<rect class="prbar" x="${x0.toFixed(1)}" y="${(yb-bh).toFixed(1)}" width="${rw.toFixed(1)}" height="${bh.toFixed(1)}" fill="#2b7bd6"/>`;
   }
   if(b.snow>=0.1){
-   const bh=Math.max(2.4,b.snow/snowMax*ph),sx=both?x0+rw+gap:x0;
-   s+=`<rect class="psbar" x="${sx.toFixed(1)}" y="${(yb-bh).toFixed(1)}" width="${rw.toFixed(1)}" height="${bh.toFixed(1)}" fill="#e8f4ff" fill-opacity="${cum&&cum.total>=0.1?0.55:1}"/>`;
+   const bh=Math.max(2.4,b.snow/barMax*barPh),sx=both?x0+rw+gap:x0;
+   s+=`<rect class="psbar" x="${sx.toFixed(1)}" y="${(yb-bh).toFixed(1)}" width="${rw.toFixed(1)}" height="${bh.toFixed(1)}" fill="#e8f4ff" fill-opacity="${cum&&(ground||cum.total>=0.1)?0.55:1}"/>`;
   }
  });
- if(cum&&cum.pts&&cum.pts.length>1&&cum.total>=0.1){
+ if(ground){
+  const obs=(ground.obs||[]).filter(p=>p&&p.v!=null&&isFinite(p.v)&&p.t>=rg.t0-36e5&&p.t<=rg.now+6e4);
+  const past=obs.slice();
+  if(ground.depth!=null&&isFinite(ground.depth)){
+   if(!past.length||rg.now-past[past.length-1].t>60e3)past.push({t:rg.now,v:ground.depth});
+   else past[past.length-1]={t:rg.now,v:ground.depth};
+   if(past.length===1)past.unshift({t:rg.t0,v:past[0].v});
+  }
+  if(past.length>1){
+   const line=past.map(p=>`${x(Math.min(p.t,rg.now)).toFixed(1)},${ys(p.v).toFixed(1)}`);
+   s+=`<polyline class="psdepth" points="${line.join(' ')}" fill="none" stroke="#5ff2ff" stroke-width="${tall?2.4:2}" stroke-linejoin="round" stroke-linecap="round"/>`;
+  }
+ }
+ const showCum=cum&&cum.pts&&cum.pts.length>1&&(ground?cum.total>=0.1:cum.total>=0.1);
+ if(showCum){
   const vis=cum.pts.filter(p=>p.t>=rg.now-1&&p.t<=rg.t1+1);
   if(vis.length>1){
    const line=vis.map(p=>`${x(p.t).toFixed(1)},${ys(p.v).toFixed(1)}`);
    const x0=x(vis[0].t),x1=x(vis[vis.length-1].t);
    s+=`<polygon class="pcarea" points="${x0.toFixed(1)},${yb} ${line.join(' ')} ${x1.toFixed(1)},${yb}" fill="rgba(232,244,255,0.22)"/>`;
-   s+=`<polyline class="pcline" points="${line.join(' ')}" fill="none" stroke="#ffffff" stroke-width="${storm?2.6:2}" stroke-linejoin="round" stroke-linecap="round"/>`;
+   s+=`<polyline class="pcline" points="${line.join(' ')}" fill="none" stroke="#ffffff" stroke-width="${tall?2.6:2}" stroke-linejoin="round" stroke-linecap="round"/>`;
    let end=vis[vis.length-1];
    for(const p of vis){if(p.v>=cum.total-1e-6){end=p;break;}}
-   const lab=fmtSnowIn(cum.total)||fmtSnow(cum.total);
+   const lab=ground?(fmtDepthIn(cum.total)||fmtSnowIn(cum.total)):(fmtSnowIn(cum.total)||fmtSnow(cum.total));
    const xx=Math.min(W-R-4,Math.max(L+10,x(end.t)));
-   let yy=ys(end.v)-(storm?10:7);if(yy<Ts+14)yy=Math.min(yb-4,ys(end.v)+16);
+   let yy=ys(end.v)-(tall?10:7);if(yy<Ts+14)yy=Math.min(yb-4,ys(end.v)+16);
    const anc=xx>W-R-28?'end':xx<L+28?'start':'middle';
-   s+=`<text class="pctot" x="${xx.toFixed(1)}" y="${yy.toFixed(1)}" fill="#fff" font-size="${storm?16:12}" font-weight="800" text-anchor="${anc}">${lab}</text>`;
+   s+=`<text class="pctot" x="${xx.toFixed(1)}" y="${yy.toFixed(1)}" fill="#fff" font-size="${tall?16:12}" font-weight="800" text-anchor="${anc}">${lab}</text>`;
   }
  }
  s+=`<line x1="${L}" x2="${W-R}" y1="${yb}" y2="${yb}" stroke="#ffffff3a" stroke-width="1"/>`;
  s+=`<line class="nowline" x1="${xn.toFixed(1)}" x2="${xn.toFixed(1)}" y1="2" y2="${yb}" stroke="#f4f8ff" stroke-width="1.25" stroke-dasharray="3 2.5"/>`;
- const aria='Forecast precipitation amounts on the same clock as the temperature chart. Blue bars are rain in inches of water. White bars are snow in inches of snow depth. The white line is the running snow total.';
+ const aria=ground
+  ?'Snow on the ground and forecast precipitation on the same clock as the temperature chart. The cyan line is measured snow depth. The white line starts at the current depth and adds forecast new snow. White bars are new snow. Blue bars are rain.'
+  :'Forecast precipitation amounts on the same clock as the temperature chart. Blue bars are rain in inches of water. White bars are snow in inches of snow depth. The white line is the running snow total.';
  return `<svg class="axis" viewBox="0 0 ${W} ${Hs}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${aria}">${s}</svg>`;
 }
 function dayTotalHTML(rows,rg){
@@ -708,7 +808,10 @@ function bindSnowBanner(){
 function ensurePrecipInspect(){
  if($('pinspect'))return;
  const hint=(window.LPScrub&&LPScrub.HINT)||'Drag sideways or hover for an hour.';
- $('pchart').innerHTML='<div class="phd" id="ptot"></div><div class="winspect" id="pinspect"><div id="psvg"></div><div class="wcross" id="pcross" hidden></div></div><div class="pdays" id="pdays"></div><div class="wread pread" id="pread" role="status">'+hint+'</div><div class="lg" id="plg"></div><details class="phow"><summary>How this works</summary><p>Snow depth comes from NWS\'s snow-to-liquid ratio (~10:1 typical).</p></details>';
+ const how=snowDepthStation()
+  ?'<p>Snow depth comes from NWS\'s snow-to-liquid ratio (~10:1 typical). The depth is measured at '+esc(PLACE)+', and new snow settles, so the projected depth is an upper estimate.</p>'
+  :'<p>Snow depth comes from NWS\'s snow-to-liquid ratio (~10:1 typical).</p>';
+ $('pchart').innerHTML='<div class="phd" id="ptot"></div><div class="winspect" id="pinspect"><div id="psvg"></div><div class="wcross" id="pcross" hidden></div></div><div class="pdays" id="pdays"></div><div class="wread pread" id="pread" role="status">'+hint+'</div><div class="lg" id="plg"></div><details class="phow"><summary>How this works</summary>'+how+'</details>';
  if(window.LPScrub){
   LPScrub.register('precip',{
    svg(){return $('psvg')&&$('psvg').querySelector('svg');},
@@ -727,25 +830,38 @@ function drawPrecip(fc){
  const totEnd=rg.mode==='48h'?rg.now+24*36e5:rg.t1;
  const tot=precipTotals(fc,rg.now,totEnd);
  const bars=precipBars(fc,rg);
- if(!(tot.rain>=0.01)&&!(tot.snow>=0.1)&&!bars.length){
+ const depth=snowDepthNow();
+ const groundOn=depth!=null&&depth>=0.1;
+ if(!(tot.rain>=0.01)&&!(tot.snow>=0.1)&&!bars.length&&!groundOn){
   el.classList.remove('storm');
+  el.classList.remove('ground');
   el.innerHTML='<div class="pnone">No rain or snow forecast</div>';
   return;
  }
  const rainMax=niceMax(Math.max(0,...bars.map(b=>b.rain),tot.rain),0.25,0.05);
- const cum=snowCumulative(fc,rg.now,totEnd);
- const snowMax=niceMax(Math.max(0,...bars.map(b=>b.snow),tot.snow,cum.total),2,0.5);
+ const added=snowCumulative(fc,rg.now,totEnd);
+ const cum=groundOn?snowDepthCumulative(fc,rg.now,totEnd,depth):added;
+ const obs=((window.LPSnowDepthObs||[]).filter(p=>p&&p.v!=null&&isFinite(p.v)&&p.t>=rg.t0-36e5&&p.t<=rg.now+6e4));
+ const depthPeak=Math.max(depth||0,cum.total||0,...obs.map(p=>p.v));
+ const snowMax=groundOn
+  ?niceMax(depthPeak,2,depthPeak>8?2:0.5)
+  :niceMax(Math.max(0,...bars.map(b=>b.snow),tot.snow,cum.total),2,0.5);
+ const barMax=niceMax(Math.max(0,...bars.map(b=>b.snow),tot.snow),0.5,0.1);
  const storm=tot.snow>=SNOW_BANNER;
  const label=rg.mode==='48h'?'Next 24 h':'8 day';
+ const span=rg.mode==='48h'?'24 h':'8 days';
  ensurePrecipInspect();
  el.classList.toggle('storm',storm);
- if(storm){
-  const span=rg.mode==='48h'?'24 h':'8 days';
+ el.classList.toggle('ground',groundOn);
+ if(groundOn){
+  $('ptot').textContent=snowGroundHeader(depth,tot.snow,tot.rain,span);
+ }else if(storm){
   let hd='Snow next '+span+': '+(fmtSnowIn(tot.snow)||fmtSnow(tot.snow));
   if(tot.rain>=0.01)hd+=' · '+(fmtRain(tot.rain)||'<0.1"')+' rain';
   $('ptot').textContent=hd;
  }else $('ptot').textContent=fmtPrecipTotals(tot.rain,tot.snow,label)||'Precipitation amounts';
- $('psvg').innerHTML=precipChartSVG(fc,rg,bars,rainMax,snowMax,cum,storm);
+ const ground=groundOn?{depth,obs,barMax}:null;
+ $('psvg').innerHTML=precipChartSVG(fc,rg,bars,rainMax,snowMax,cum,storm,ground);
  const days=$('pdays');
  if(days){
   const rows=tot.snow>=SNOW_DAY?(rg.mode==='48h'?snowHalfTotals(fc,rg.now):snowDayTotals(fc,rg.now,totEnd)):[];
@@ -753,7 +869,10 @@ function drawPrecip(fc){
   days.classList.toggle('two',(dayTotalHTML.rows||1)>1);
   days.hidden=!rows.length;
  }
- $('plg').innerHTML='<span><i class="pr"></i>Rain, inches of water</span><span><i class="ps"></i>Snow, inches of snow</span>'+(cum.total>=0.1?'<span><i class="pc"></i>Snow total</span>':'');
+ const snowLeg=groundOn
+  ?'<span><i class="sd"></i>Snow on ground</span>'
+  :(cum.total>=0.1?'<span><i class="pc"></i>Snow total</span>':'');
+ $('plg').innerHTML='<span><i class="pr"></i>Rain, inches of water</span><span><i class="ps"></i>Snow, inches of snow</span>'+snowLeg;
  if(window.LPScrub)LPScrub.restore();
 }
 window.redrawForecastChart=function(){if(lastFc){drawChart(lastFc);renderSnowBanner(lastFc);}};
@@ -777,6 +896,34 @@ window.loadForecast=async function(force){
   localStorage.setItem(KEY,JSON.stringify(fc));render(fc);$('ferr').textContent='';}
  catch(e){$('ferr').textContent='Forecast unavailable ('+e.message+')'+(c?' — showing last saved forecast.':'');if(c)render(c,true);}
  finally{busy=false;}};
+async function loadSnowDepth(){
+ if(!snowDepthStation())return;
+ try{
+  const STN=(window.WX&&WX.station)||'lkpl';
+  const start=new Date(Date.now()-25*36e5).toISOString().replace('Z','');
+  const r=await fetch('https://api.nysmesonet.org/data/dynserv/timeseries2',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({dataset:'nysm',variables:['snow_depth'],start,end:'latest',stations:[STN]})});
+  if(!r.ok)throw new Error('HTTP '+r.status);
+  const j=(await r.json()).response,tm=j.coords.time.data,dv=j.data_vars,raw=dv.snow_depth;
+  const sc=raw&&raw.attrs&&raw.attrs.scale_factor!=null?+raw.attrs.scale_factor:0.01;
+  const series=raw&&raw.data&&Array.isArray(raw.data[0])?raw.data[0]:(raw&&raw.data)||[];
+  const stamp=t=>Date.UTC(+t.slice(0,4),+t.slice(4,6)-1,+t.slice(6,8),+t.slice(9,11),+t.slice(11,13));
+  const pts=[];
+  (tm||[]).forEach((t,i)=>{
+   const v=series[i];if(v==null||!isFinite(+v))return;
+   const inches=snowMetersToIn(+v*sc);if(inches==null)return;
+   pts.push({t:stamp(t),v:inches});
+  });
+  window.LPSnowDepthObs=hourlySnowDepth(pts);
+  if((!window.LPSnowNow||window.LPSnowNow.inches==null)&&window.LPSnowDepthObs.length){
+   const last=window.LPSnowDepthObs[window.LPSnowDepthObs.length-1];
+   window.LPSnowNow={t:last.t,inches:last.v};
+  }
+ }catch(e){}
+ if(window.redrawForecastChart)window.redrawForecastChart();
+}
+window.loadSnowDepth=loadSnowDepth;
 setTimeout(()=>loadForecast(),300);setInterval(()=>loadForecast(),TTL);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadForecast();});
+setTimeout(loadSnowDepth,250);setInterval(loadSnowDepth,5*60*1000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){loadForecast();loadSnowDepth();}});
 })();

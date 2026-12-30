@@ -156,10 +156,51 @@ function checkDaily(P) {
   else ok('banner hides when 8-day snow is under 2"');
 }
 
+function checkDepth(P) {
+  const inches = P.snowMetersToIn(0.49);
+  if (!near(inches, 19.2913, 0.01)) fail(`0.49 m converted to ${inches} in`);
+  else ok('GeoJSON 0.49 m snow depth is 19.3 in');
+  if (P.snowMetersToIn(null) != null) fail('null depth should stay unavailable');
+  else ok('missing snow depth stays unavailable');
+  if (P.fmtDepthIn(19.2913) !== '19.3"') fail(`depth format ${P.fmtDepthIn(19.2913)}`);
+  else ok('depth labels keep one decimal');
+
+  const header = P.snowGroundHeader(19.2913, 0.4, 0, '8 days');
+  if (header !== 'On the ground 19.3" · +0.4" new in 8 days') fail(`ground header ${JSON.stringify(header)}`);
+  else ok('header leads with depth on the ground, then new snow');
+  const dry = P.snowGroundHeader(19.2913, 0, 0, '8 days');
+  if (dry !== 'On the ground 19.3"') fail(`dry ground header ${JSON.stringify(dry)}`);
+  else ok('header falls back to depth alone when no new snow is forecast');
+
+  const h = 36e5;
+  const t0 = Date.parse('2026-12-28T05:00:00Z');
+  const fc = {snow: [block(t0, 6, 0.4)], qpf: []};
+  const cum = P.snowDepthCumulative(fc, t0, t0 + 6 * h, 19.3);
+  if (!cum.pts.length || !near(cum.pts[0].v, 19.3, 1e-6)) fail(`depth cumulative start ${JSON.stringify(cum.pts[0])}`);
+  else ok('projected snow-on-ground line starts at the measured depth');
+  if (!near(cum.total, 19.7, 1e-6) || !near(cum.added, 0.4, 1e-6)) fail(`depth cumulative end ${JSON.stringify(cum)}`);
+  else ok('projected depth adds forecast new snow on top of the ground total');
+
+  const hourly = P.hourlySnowDepth([
+    {t: t0 + 5 * 60e3, v: 19.1},
+    {t: t0 + 50 * 60e3, v: 19.2},
+    {t: t0 + h + 10 * 60e3, v: 19.3}
+  ]);
+  if (hourly.length !== 2) fail(`hourly samples ${hourly.length}`);
+  else ok('snow depth history is sampled hourly');
+  if (!near(hourly[0].v, 19.2, 1e-6) || !near(hourly[1].v, 19.3, 1e-6)) fail(`hourly values ${JSON.stringify(hourly)}`);
+  else ok('each hour keeps the last snow-depth reading');
+
+  const banner = P.snowBannerModel({snow: [block(t0, 6, 4), block(t0 + 6 * h, 6, 12)], qpf: [], daily: []}, t0);
+  if (!banner || banner.amount !== '❄️ 16" snow') fail(`banner still uses new snow ${banner && banner.amount}`);
+  else ok('storm banner still reports the new-snow total');
+}
+
 const P = loadHelpers();
 checkStorms(P);
 checkCumulative(P);
 checkDaily(P);
+checkDepth(P);
 if (process.exitCode) {
   console.error('snow tests failed');
   process.exit(1);

@@ -230,6 +230,7 @@ async function checkPage(urlPath, name) {
     await cdp.send('Page.reload', {ignoreCache: true});
     await waitFor(cdp, `document.readyState === 'complete'`);
     await waitFor(cdp, `!!(window.LPForecast && document.querySelector('#chart svg.axis .nowline') && document.querySelector('#pchart'))`);
+    if (name === 'lp') await waitFor(cdp, `!!(window.LPSnowNow && window.LPSnowNow.inches > 1 && /On the ground/.test(document.querySelector('#ptot')?.textContent || document.querySelector('#pchart')?.textContent || ''))`);
 
     const live = await evaluate(cdp, `(() => {
       const strip = document.querySelector('#pchart');
@@ -245,9 +246,19 @@ async function checkPage(urlPath, name) {
     else if (!live.empty && Math.abs(live.nowP - live.nowT) > 1) fail(`${name}: precip now line off by ${Math.abs(live.nowP - live.nowT)}`);
     else ok(`${name}: live strip is ${live.empty ? 'collapsed' : 'aligned with the temp now line'}`);
     const liveStorm = /Snow next/.test(live.tot);
-    if (!live.empty && liveStorm && (live.h < 110 || live.h > 180)) fail(`${name}: storm strip height ${live.h} px is outside 110-180`);
-    else if (!live.empty && !liveStorm && (live.h < 50 || live.h > 90)) fail(`${name}: strip height ${live.h} px is outside 50-90`);
-    else if (!live.empty) ok(`${name}: strip height ${live.h.toFixed(1)} px${liveStorm ? ' (storm)' : ''}`);
+    const liveGround = /On the ground/.test(live.tot);
+    if (name === 'lp') {
+      if (!live.empty && !liveGround) fail(`${name}: live header ${JSON.stringify(live.tot)}`);
+      else if (!live.empty) ok(`${name}: live header leads with snow on the ground`);
+      const depthCard = await evaluate(cdp, `document.querySelector('#snow')?.textContent || ''`);
+      if (!/^\d/.test(depthCard) || parseFloat(depthCard) < 1) fail(`${name}: snow depth card ${JSON.stringify(depthCard)} looks like meters were treated as centimeters`);
+      else ok(`${name}: current-conditions snow depth is ${depthCard}`);
+    } else if (!live.empty && liveGround) {
+      fail(`${name}: NYC strip should not show snow on the ground`);
+    } else if (!live.empty) ok(`${name}: NYC header stays on forecast snow`);
+    if (!live.empty && (liveStorm || liveGround) && (live.h < 110 || live.h > 190)) fail(`${name}: tall strip height ${live.h} px is outside 110-190`);
+    else if (!live.empty && !liveStorm && !liveGround && (live.h < 50 || live.h > 90)) fail(`${name}: strip height ${live.h} px is outside 50-90`);
+    else if (!live.empty) ok(`${name}: strip height ${live.h.toFixed(1)} px${liveGround ? ' (ground)' : liveStorm ? ' (storm)' : ''}`);
 
     await evaluate(cdp, `(() => {
       const fc = window.LPForecast;
@@ -259,7 +270,10 @@ async function checkPage(urlPath, name) {
       return true;
     })()`);
     const empty = await evaluate(cdp, `document.querySelector('#pchart').textContent.trim()`);
-    if (empty !== 'No rain or snow forecast') fail(`${name}: empty strip ${JSON.stringify(empty)}`);
+    if (name === 'lp') {
+      if (!/On the ground/.test(empty)) fail(`${name}: dry window hid measured depth ${JSON.stringify(empty.slice(0, 80))}`);
+      else ok(`${name}: measured depth stays visible when no new snow is forecast`);
+    } else if (empty !== 'No rain or snow forecast') fail(`${name}: empty strip ${JSON.stringify(empty)}`);
     else ok(`${name}: empty window collapses to one line`);
 
     await evaluate(cdp, `(() => {
@@ -292,12 +306,29 @@ async function checkPage(urlPath, name) {
     })()`);
     if (!(mocked.rain > 0 && mocked.snow > 0)) fail(`${name}: mocked mixed/snow bars rain=${mocked.rain} snow=${mocked.snow}`);
     else ok(`${name}: mocked forecast draws rain and snow bars`);
-    if (!/rain/i.test(mocked.tot) || !/snow/i.test(mocked.tot)) fail(`${name}: mocked totals ${JSON.stringify(mocked.tot)}`);
-    else ok(`${name}: mocked totals mention rain and snow`);
+    if (name === 'lp') {
+      if (!/On the ground/.test(mocked.tot) || !/new in/.test(mocked.tot) || !/rain/i.test(mocked.tot)) fail(`${name}: mocked totals ${JSON.stringify(mocked.tot)}`);
+      else ok(`${name}: mocked header shows depth on the ground plus new snow`);
+      if (!/Snow on ground/.test(mocked.legend)) fail(`${name}: legend ${JSON.stringify(mocked.legend)}`);
+      else ok(`${name}: legend names snow on ground`);
+      if (!/Uihlein Farm/.test(mocked.how) || !/upper estimate/.test(mocked.how)) fail(`${name}: how-this-works ${JSON.stringify(mocked.how)}`);
+      else ok(`${name}: how-this-works notes the farm depth and settling`);
+      const depthLine = await evaluate(cdp, `!!document.querySelector('#pchart polyline.psdepth')`);
+      if (!depthLine) fail(`${name}: measured snow-depth line missing`);
+      else ok(`${name}: past side draws measured snow depth`);
+      const endLab = await evaluate(cdp, `document.querySelector('#pchart text.pctot')?.textContent || ''`);
+      if (!/^\d/.test(endLab) || parseFloat(endLab) < 10) fail(`${name}: projected depth label ${JSON.stringify(endLab)}`);
+      else ok(`${name}: forecast line ends at projected depth ${endLab}`);
+    } else {
+      if (!/rain/i.test(mocked.tot) || !/snow/i.test(mocked.tot)) fail(`${name}: mocked totals ${JSON.stringify(mocked.tot)}`);
+      else ok(`${name}: mocked totals mention rain and snow`);
+      if (/Snow on ground/.test(mocked.legend) || /On the ground/.test(mocked.tot)) fail(`${name}: NYC picked up Lake Placid snow-depth UI`);
+      else ok(`${name}: NYC legend stays on the forecast snow total`);
+    }
     if (!mocked.cum) fail(`${name}: mocked snow is missing the cumulative line`);
     else ok(`${name}: mocked snow draws a cumulative total line`);
-    if (/Snow next/.test(mocked.tot) && (mocked.h < 110 || mocked.h > 180)) fail(`${name}: mocked storm strip height ${mocked.h}`);
-    else if (/Snow next/.test(mocked.tot)) ok(`${name}: mocked storm strip is taller (${mocked.h.toFixed(1)} px)`);
+    if ((/Snow next/.test(mocked.tot) || /On the ground/.test(mocked.tot)) && (mocked.h < 110 || mocked.h > 190)) fail(`${name}: mocked tall strip height ${mocked.h}`);
+    else if (/Snow next/.test(mocked.tot) || /On the ground/.test(mocked.tot)) ok(`${name}: mocked tall strip is taller (${mocked.h.toFixed(1)} px)`);
     if (!/Rain, inches of water/.test(mocked.legend) || !/Snow, inches of snow/.test(mocked.legend)) fail(`${name}: legend ${JSON.stringify(mocked.legend)}`);
     else ok(`${name}: legend names rain water and snow depth`);
     if (!/snow-to-liquid ratio/.test(mocked.how)) fail(`${name}: how-this-works ${JSON.stringify(mocked.how)}`);
@@ -317,10 +348,20 @@ async function checkPage(urlPath, name) {
     if (!hourAmt.px) fail(`${name}: scrubbing did not draw the precip hour line`);
     else ok(`${name}: scrubber hour line runs through the precip strip`);
     if (name === 'lp') {
-      if (!/❄️/.test(hourAmt.tread)) fail(`${name}: temp readout missing snow amount ${JSON.stringify(hourAmt.tread)}`);
-      else ok(`${name}: temp readout shows snow as ❄️ inches`);
-      if (!/so far/.test(hourAmt.tread) && !/this hour/.test(hourAmt.tread)) fail(`${name}: temp readout missing running snow ${JSON.stringify(hourAmt.tread)}`);
-      else ok(`${name}: temp readout includes hour snow and running total`);
+      if (!/on ground/.test(hourAmt.tread)) fail(`${name}: temp readout missing snow on ground ${JSON.stringify(hourAmt.tread)}`);
+      else ok(`${name}: temp readout shows projected snow on the ground`);
+      if (!/new this hour/.test(hourAmt.tread) && !/this hour/.test(hourAmt.tread)) fail(`${name}: temp readout missing hour snow ${JSON.stringify(hourAmt.tread)}`);
+      else ok(`${name}: temp readout includes new snow this hour`);
+      const pastRead = await evaluate(cdp, `(() => {
+        const A = LPAxis, rg = A.range();
+        const pastPx = A.L + 0.25 * (A.x(rg.now, rg) - A.L);
+        const hour = LPScrub.snapHour(pastPx, rg);
+        LPScrub.place(hour);
+        return {kind: hour.kind, tread: document.querySelector('#tread').innerText, pread: document.querySelector('#pread')?.textContent || ''};
+      })()`);
+      if (pastRead.kind !== 'measured') fail(`${name}: expected measured hour`);
+      if (!/on ground/.test(pastRead.tread) && !/on ground/.test(pastRead.pread)) fail(`${name}: past readout missing measured depth ${JSON.stringify(pastRead)}`);
+      else ok(`${name}: past hours show measured snow depth`);
     } else if (!/❄️/.test(hourAmt.tread) && !/0\.\d+"/.test(hourAmt.tread) && !/<0\.1"/.test(hourAmt.tread)) {
       fail(`${name}: temp readout missing amount ${JSON.stringify(hourAmt.tread)}`);
     } else ok(`${name}: temp readout includes a rain or snow amount`);
