@@ -56,12 +56,16 @@ async function load(){
     $('pres').textContent=`${r(INHG(p.PRES),2)} / ${r(INHG(slp(p.PRES,p.ELEV,p.TAIR)),2)} in`;
     $('p1').textContent=`${r(IN(p.PRECIP6H),2)} / ${r(IN(p.PRECIP1D),2)} in`;
     $('p2').textContent=`${r(IN(p.PRECIP3D),2)} / ${r(IN(p.PRECIP7D),2)} in`;
-    if($('snow'))$('snow').textContent=p.SNOW_DEPTH==null?'n/a':r(p.SNOW_DEPTH/2.54,1)+' in';
+    // GeoJSON SNOW_DEPTH is meters (0.49 m = 19.3 in). NYC has no snow card and a null reading.
+    const snowIn=p.SNOW_DEPTH==null||p.SNOW_DEPTH===''||!isFinite(+p.SNOW_DEPTH)||+p.SNOW_DEPTH<0?null:+p.SNOW_DEPTH/0.0254;
+    if($('snow'))$('snow').textContent=snowIn==null?'n/a':r(snowIn,1)+' in';
+    window.LPSnowNow=snowIn==null?null:{t:Date.parse(p.TIME)||Date.now(),m:+p.SNOW_DEPTH,inches:snowIn};
     $('elev').textContent=r(p.ELEV*3.28084)+' ft';
     groundSky(p,tf,mph);
     $('time').textContent='Observed '+new Date(p.TIME).toLocaleString('en-US',{timeZone:'America/New_York',weekday:'short',hour:'numeric',minute:'2-digit',month:'short',day:'numeric'})+' ET';
+    if(window.redrawForecastChart)window.redrawForecastChart();
   }catch(e){$('err').textContent='Could not load: '+e.message;$('time').textContent='';}
 }
-$('refresh').onclick=()=>{load();window.loadForecast&&loadForecast(true);window.loadWindObs&&loadWindObs();window.loadWindRose&&loadWindRose();};load();setInterval(load,5*60*1000);
+$('refresh').onclick=()=>{load();window.loadForecast&&loadForecast(true);window.loadSnowDepth&&loadSnowDepth();window.loadWindObs&&loadWindObs();window.loadWindRose&&loadWindRose();};load();setInterval(load,5*60*1000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)load();});
 if('serviceWorker'in navigator)navigator.serviceWorker.register((window.WX&&window.WX.sw)||'sw.js');
